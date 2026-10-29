@@ -29,12 +29,12 @@
 ![Git](https://img.shields.io/badge/Git-F05032?style=flat-square&logo=git&logoColor=white)
 
 [**Project page**](https://yelyzavetavdoviuk.netlify.app/robot-project) ·
-[Highlights](#-highlights) ·
-[Architecture](#-architecture) ·
-[Results](#-pilot-results) ·
-[Engineering stories](#-engineering-stories) ·
-[Hardware](#-hardware--budget) ·
-[Roadmap](#-roadmap)
+[Highlights](#highlights) ·
+[Architecture](#architecture) ·
+[Results](#pilot-results) ·
+[Engineering stories](#engineering-stories) ·
+[Hardware](#hardware--budget) ·
+[Roadmap](#roadmap)
 
 </div>
 
@@ -46,7 +46,7 @@
 <p align="center"><img src="docs/assets/robot.jpg" alt="The robot" width="720"/></p>
 -->
 
-## 🎯 The idea
+## The idea
 
 After an attack or collapse, rescuers often have to enter a damaged building without knowing whether someone is trapped. This project explores **how much useful help a ground robot costing under €150 can give *before* a human has to go in** — and where its limits are.
 
@@ -54,19 +54,19 @@ An operator drives the robot from a browser over local Wi-Fi. On the robot itsel
 
 Self-initiated R&D, started January 2026. Designed, built and programmed independently — chassis, wiring, firmware-level control, perception pipeline and operator UI.
 
-## ✨ Highlights
+## Highlights
 
 | | |
 |---|---|
-| 🧠 **Fully on-device perception** | YOLO11n person detection and Silero VAD run on a **Raspberry Pi 5 (4 GB)** — no cloud, no internet needed. |
-| 👂 **Measured, not assumed** | Compared two VAD models on recorded audio: **59 false events → 0** on speech-free clips (WebRTC → Silero). |
-| ⚡ **Cheap and fast** | Silero inference ≈ **0.6 ms per 32 ms audio frame** on the Pi; pretrained YOLO ≈ **30 FPS** at `imgsz=320` in a pilot. |
-| 🛡️ **Safety-minded control** | Directional sonar blocking, STOP, and a connection watchdog stop the robot independently of the neural network. |
-| 🎙️ **Reliable operator audio** | Browser-to-robot push-to-talk rebuilt with AudioWorklet, sequenced PCM blocks and duplicate-safe acknowledgements. |
-| 🔬 **Reproducible experiments** | Every recording gets a unique ID, metadata, raw inputs, model outputs and an exportable report. |
-| 🧾 **Honest scope** | Pilots are labelled as pilots. Limits, known failure cases and non-goals are documented, not hidden. |
+| **Fully on-device perception** | YOLO11n person detection and Silero VAD run on a **Raspberry Pi 5 (4 GB)** — no cloud, no internet needed. |
+| **Measured, not assumed** | Compared two VAD models on recorded audio: **59 false events → 0** on speech-free clips (WebRTC → Silero). |
+| **Cheap and fast** | Silero inference ≈ **0.6 ms per 32 ms audio frame** on the Pi; pretrained YOLO ≈ **30 FPS** at `imgsz=320` in a pilot. |
+| **Safety-minded control** | Directional sonar blocking, STOP, and a connection watchdog stop the robot independently of the neural network. |
+| **Reliable operator audio** | Browser-to-robot push-to-talk rebuilt with AudioWorklet, sequenced PCM blocks and duplicate-safe acknowledgements. |
+| **Reproducible experiments** | Every recording gets a unique ID, metadata, raw inputs, model outputs and an exportable report. |
+| **Honest scope** | Pilots are labelled as pilots. Limits, known failure cases and non-goals are documented, not hidden. |
 
-## 🧩 Current capabilities
+## Current capabilities
 
 | Component | What works today | Honest boundary |
 |---|---|---|
@@ -78,7 +78,7 @@ Self-initiated R&D, started January 2026. Designed, built and programmed indepen
 | **Recordings** | SEE & HEAR pilot recorder, YOLO dataset tab, metadata + ZIP export, reversible Delete/Restore | Unlabelled data; predictions are not ground truth |
 | **Transcription** | *Planned feasibility test* | Not implemented or benchmarked |
 
-## 🏗 Architecture
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -108,11 +108,11 @@ flowchart LR
 
 Details: [`docs/architecture.md`](docs/architecture.md)
 
-## 📊 Pilot results
+## Pilot results
 
 > These are **development pilots on short clips, not final accuracy benchmarks.** No precision, recall, mAP or word-error-rate claim is made yet. Methods and limitations: [`docs/evaluation.md`](docs/evaluation.md).
 
-### 👂 Speech detection: WebRTC VAD vs Silero VAD
+### Speech detection: WebRTC VAD vs Silero VAD
 
 I first tried the lightweight WebRTC VAD. Background noise — motors, knocks, silence — kept triggering it. I then replayed the same recordings through Silero.
 
@@ -132,7 +132,7 @@ Silero detected speech in all four live-voice clips. It missed two clips of spee
 </tr>
 </table>
 
-### 🍓 Raspberry Pi streaming pilot
+### Raspberry Pi streaming pilot
 
 | Condition (15 s each) | Speech-positive frames | Speech events |
 |---|---:|---:|
@@ -145,7 +145,7 @@ Silero detected speech in all four live-voice clips. It missed two clips of spee
 - Full concurrent load (camera + YOLO + Talk + recording + server) still needs a long-run test.
 
 <details>
-<summary><b>🎧 HEAR spectrogram study — why low-frequency noise is the core challenge</b></summary>
+<summary><b>HEAR spectrogram study — why low-frequency noise is the core challenge</b></summary>
 <br/>
 
 Quiet-room recordings already show strong low-frequency energy, which complicates classification. Comparing scenes on one shared colour scale made the motor, voice, knock and household-noise signatures visible.
@@ -158,7 +158,7 @@ Motor noise differs from the quiet baseline mainly in narrow low-frequency bands
 
 </details>
 
-### 👁 Baseline YOLO from a floor-level camera
+### Baseline YOLO from a floor-level camera
 
 A low camera is a hard viewpoint. Before any fine-tuning I characterised how the **pretrained** model behaves: 30 recordings × 15 s (standing / sitting / occluded / walking / low light, plus empty-room and chair-with-clothes negatives).
 
@@ -170,14 +170,14 @@ A low camera is a hard viewpoint. Before any fine-tuning I characterised how the
 
 This is the reason the project treats **audio as a complementary cue** rather than relying on the camera alone.
 
-### 🧭 IMU and motion calibration (frozen beta)
+### IMU and motion calibration (frozen beta)
 
 - MPU6050 mounted in a custom 3D-printed case; calibration runs at server start.
 - Gyro Z bias ≈ **+0.977 °/s** (would drift ≈ 60° per minute uncorrected); noise std ≈ **0.02 °/s** — stable enough to compensate in software.
 - 1 s forward / reverse drive tests: **21.3–23.2 cm** per run. Heading shifts at motor start (≈ +2.0° forward, −4.7° reverse) are logged as a known chassis/motor imbalance.
 - The route map is an **approximate path estimate**, not SLAM.
 
-## 🔧 Engineering stories
+## Engineering stories
 
 <details>
 <summary><b>Interrupted Talk audio: finding two silent data-loss bugs</b></summary>
@@ -216,7 +216,7 @@ Unique recording IDs, metadata, raw frames kept separate from detection overlays
 
 </details>
 
-## 🔩 Hardware & budget
+## Hardware & budget
 
 Everything is built from low-cost parts; the **target was < €150, actual €128.89** (about 14% under).
 
@@ -230,7 +230,7 @@ Everything is built from low-cost parts; the **target was < €150, actual €12
 
 Interfaces: GPIO/PWM · I²C · I²S · USB · CSI. The budget table and full breakdown are on the [project page](https://yelyzavetavdoviuk.netlify.app/robot-project#hardware). The full wiring schematic will be added after final wiring verification.
 
-## 📁 Repository structure
+## Repository structure
 
 ```text
 backend/
@@ -247,7 +247,7 @@ dashboard/             HTML, CSS, JavaScript and AudioWorklet operator UI
 docs/                  Architecture, evaluation, setup, roadmap
 ```
 
-## 🚀 Run it on the robot
+## Run it on the robot
 
 This is hardware-dependent Raspberry Pi software, not a desktop simulation. Prepare the camera, audio devices, GPIO/I²C access, model files and HTTPS certificates first — see [`docs/setup.md`](docs/setup.md).
 
@@ -259,9 +259,9 @@ python3 backend/server.py
 
 Open `https://<pi-ip>:8000` in a current browser (trusted certificate required for microphone access). Run **one** server instance per robot. First motion checks: wheels off the ground.
 
-Model weights, certificates and recordings are intentionally **not** in the repository; see [data and model handling](#-data-model-and-license-notes).
+Model weights, certificates and recordings are intentionally **not** in the repository; see [data and model handling](#data-model-and-license-notes).
 
-## 🗺 Roadmap
+## Roadmap
 
 **Done — working prototype**
 - [x] Browser driving, STOP, sonar blocking, connection watchdog
@@ -284,7 +284,7 @@ Model weights, certificates and recordings are intentionally **not** in the repo
 
 **Future upgrades** — pan/tilt camera, long-range link, LiDAR, low-light/thermal camera, full-duplex audio with noise suppression, ruggedised chassis v2. Full list: [`docs/roadmap.md`](docs/roadmap.md).
 
-## ⚠️ Scope and limitations
+## Scope and limitations
 
 - Not a field-ready rescue system; tested only in **controlled indoor scenes**.
 - Detection can miss lying or partly hidden people and can fire on person-like objects.
@@ -293,13 +293,13 @@ Model weights, certificates and recordings are intentionally **not** in the repo
 - No injury assessment, evacuation decisions, autonomous navigation, SLAM, speaker counting or generated mission narratives — **by design**.
 - Integrates existing models (YOLO, Silero); it does not claim a new architecture or a custom-trained detector.
 
-## 🔐 Data, model and license notes
+## Data, model and license notes
 
 - Raw participant audio/video, model weights, certificates, credentials and local settings are excluded via `.gitignore`. Public results contain aggregate observations only.
 - YOLO, Silero and their runtimes are third-party components under their own licenses; model weights are obtained separately.
 - A repository-wide software license has not been selected yet — until then, no reuse rights are granted.
 
-## 👩‍💻 Author
+## Author
 
 **Yelyzaveta Vdoviuk** — embedded AI & robotics, self-initiated R&D.
 
