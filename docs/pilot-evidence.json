@@ -1,0 +1,61 @@
+{
+  "source_archive": "hear_all_391f785b.zip",
+  "sha256": "117bd800e4dd89f873f3db3774182bfa46d0f9c667e1494d3116fa4540df491b",
+  "note": "Development pilot, not held-out evaluation. H03 contains speech plus motors, confirmed by the operator. Raw audio is not included.",
+  "recordings": [
+    {
+      "scene": "H01_quiet_01",
+      "duration_s": 15.0,
+      "frames": 468,
+      "positive_frames": 0,
+      "events": 0,
+      "model_call_median_ms": 0.5808794999211386,
+      "model_call_p95_ms": 1.0634015000505312
+    },
+    {
+      "scene": "H01_quiet_02",
+      "duration_s": 15.0,
+      "frames": 468,
+      "positive_frames": 0,
+      "events": 0,
+      "model_call_median_ms": 0.5531014999178296,
+      "model_call_p95_ms": 1.1007845503627323
+    },
+    {
+      "scene": "H02_voice_01",
+      "duration_s": 15.0,
+      "frames": 468,
+      "positive_frames": 211,
+      "events": 5,
+      "model_call_median_ms": 0.6273334997786151,
+      "model_call_p95_ms": 1.3945101999070155
+    },
+    {
+      "scene": "H02_voice_02",
+      "duration_s": 15.0,
+      "frames": 468,
+      "positive_frames": 218,
+      "events": 3,
+      "model_call_median_ms": 0.6708330001856666,
+      "model_call_p95_ms": 2.0030854499509587
+    },
+    {
+      "scene": "H03_motors_01",
+      "duration_s": 15.0,
+      "frames": 468,
+      "positive_frames": 194,
+      "events": 6,
+      "model_call_median_ms": 0.6484445002570283,
+      "model_call_p95_ms": 1.5900963500826029
+    },
+    {
+      "scene": "H03_motors_02",
+      "duration_s": 15.0,
+      "frames": 468,
+      "positive_frames": 196,
+      "events": 5,
+      "model_call_median_ms": 0.6572869992851338,
+      "model_call_p95_ms": 1.9938004493269506
+    }
+  ]
+}

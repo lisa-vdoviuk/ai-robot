@@ -1,0 +1,43 @@
+# Python and local development
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local credentials and deployment settings
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+settings.json
+
+# Model artifacts: obtain separately
+/models/
+/backend/models/
+/yolo11n_ncnn_model/
+*.pt
+*.onnx
+*.tflite
+
+# Participant recordings, generated datasets and exports
+/data/
+/recordings/
+/hear_figures/
+_exports/
+*.wav
+*.pcm
+*.avi
+*.mp4
+*.zip
+*.log
+*.tmp
+
+# Keep curated, consented media and aggregate evidence in docs/assets.
