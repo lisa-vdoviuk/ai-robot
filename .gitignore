@@ -41,3 +41,15 @@ _exports/
 *.tmp
 
 # Keep curated, consented media and aggregate evidence in docs/assets.
+
+# Fixed playback asset, distinct from captured audio
+!backend/response_prompt.wav
+*.sqlite*
+*.db
+motion_calibration.json
+mini_map_v0.json
+sound_events_*.json
+Scout-*.json
+backup_before_*/
+*.bak
+*.old

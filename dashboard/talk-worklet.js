@@ -3,12 +3,15 @@ class TalkCapture extends AudioWorkletProcessor {
     super();
     this.active = false;
     this.reset();
-    this.port.onmessage = ({data}) => {
-      if (data === 'start') { this.reset(); this.active = true; }
-      if (data === 'stop') {
+    this.port.onmessage = ({ data }) => {
+      if (data === "start") {
+        this.reset();
+        this.active = true;
+      }
+      if (data === "stop") {
         this.active = false;
         if (this.count) this.port.postMessage(this.block.slice(0, this.count));
-        this.port.postMessage('ended');
+        this.port.postMessage("ended");
         this.reset();
       }
     };
@@ -47,4 +50,4 @@ class TalkCapture extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor('talk-capture', TalkCapture);
+registerProcessor("talk-capture", TalkCapture);

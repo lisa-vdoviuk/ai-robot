@@ -6,6 +6,7 @@ Run from the project root:
 Open:
     https://<pi-ip>:8000
 """
+
 import array
 import atexit
 import io
@@ -27,6 +28,8 @@ import wave
 from flask import Flask, Response, jsonify, request, send_file
 from gpiozero import DistanceSensor, Motor
 from imu import MPU6050
+from sonar_guard import guard_limits as guard_limits, obstacle_blocks as obstacle_blocks
+from power_telemetry import CpuMeter, read_battery, power_status
 
 
 # ---------- CONFIG ----------
@@ -58,6 +61,7 @@ DEFAULTS = dict(
     stop_cm=20,
     watchdog=0.4,
     max_speed=1.0,
+    turn_power=0.78,
     trim_l=1.0,
     trim_r=1.0,
     swap=False,
@@ -72,14 +76,21 @@ CFG = dict(DEFAULTS)
 
 try:
     with open(CFG_FILE) as f:
-        CFG.update({
-            k: v for k, v in json.load(f).items()
-            if k in DEFAULTS
-        })
+        CFG.update({k: v for k, v in json.load(f).items() if k in DEFAULTS})
 except Exception:
     pass
 
+
+def normalize_limits():
+    CFG["max_speed"] = min(1.0, max(0.60, float(CFG["max_speed"])))
+    CFG["turn_power"] = min(1.0, max(0.60, float(CFG["turn_power"])))
+    CFG["stop_cm"] = min(100.0, max(5.0, float(CFG["stop_cm"])))
+
+
+normalize_limits()
 app = Flask(__name__)
+shutdown_pending = threading.Event()
+motor_lock = threading.RLock()
 
 S = dict(
     l=0.0,
@@ -112,6 +123,7 @@ imu = MPU6050(bus_number=1)
 
 # ---------- HARDWARE ----------
 
+
 def mk(cls, **kw):
     try:
         return cls(**kw)
@@ -125,15 +137,17 @@ motors = [
     mk(Motor, pwm=True, **RIGHT),
 ]
 
-sonars = [
-    mk(DistanceSensor, max_distance=3, **p)
-    for p in SONARS
-]
+sonars = [mk(DistanceSensor, max_distance=3, queue_len=3, **p) for p in SONARS]
 
 motor_updated = [0.0, 0.0]
 
 
 def drive(m, v):
+    with motor_lock:
+        _output(m, 0 if shutdown_pending.is_set() else v)
+
+
+def _output(m, v):
     if m is None:
         return
 
@@ -155,29 +169,8 @@ def sonar_ranges():
     return S["dist"][FRONT_SONAR], S["dist"][REAR_SONAR]
 
 
-def obstacle_blocks(l, r, front_cm, rear_cm, stop_cm, enabled):
-    if not enabled:
-        return []
-
-    def near(d):
-        return (
-            d is not None
-            and math.isfinite(d)
-            and 0 <= d <= stop_cm
-        )
-
-    blocked = []
-
-    if (l > 0 or r > 0) and near(front_cm):
-        blocked.append("front")
-
-    if (l < 0 or r < 0) and near(rear_cm):
-        blocked.append("rear")
-
-    return blocked
-
-
 # ---------- MINI MAP V0 ----------
+
 
 class MiniMap:
     # Means from the six real trials at 40% motor power.
@@ -200,6 +193,7 @@ class MiniMap:
         self.points = []
         self.previous_time = None
         self.previous_mode = "stop"
+        self.previous_scale = 0.0
         self.previous_heading = 0.0
         self.started = None
 
@@ -226,7 +220,7 @@ class MiniMap:
         self.__init__()
         self.origin = data["yaw_deg"]
         self.valid = True
-        self.reason = "Recording approximate path at 40% power"
+        self.reason = "Recording approximate path (estimated speed)"
         self.points = [[0.0, 0.0, "start"]]
         self.started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
 
@@ -239,13 +233,13 @@ class MiniMap:
             return "stop"
 
         # Pivot rotation: translation is assumed zero.
-        if a * b < 0 and abs(a + b) < 0.002:
+        if a * b < 0:
             return "pivot"
 
-        if abs(a - 0.4) < 0.002 and abs(b - 0.4) < 0.002:
+        if a + b > 0:
             return "forward"
 
-        if abs(a + 0.4) < 0.002 and abs(b + 0.4) < 0.002:
+        if a + b < 0:
             return "reverse"
 
         return "unsupported"
@@ -269,9 +263,7 @@ class MiniMap:
         current = self.mode(*applied)
 
         if current == "unsupported":
-            self.invalidate(
-                "Use separate arrows at 40%, motor trims 1.0"
-            )
+            self.invalidate("Invalid motor output")
             return
 
         heading = data["yaw_deg"] - self.origin
@@ -291,13 +283,9 @@ class MiniMap:
                     self.invalidate("Path limit reached; export JSON")
                     return
 
-                distance = self.SPEEDS[mode] * dt
-                angle = math.radians(
-                    (self.previous_heading + heading) / 2
-                )
-                signed = (
-                    distance if mode == "forward" else -distance
-                )
+                distance = self.SPEEDS[mode] * dt * self.previous_scale
+                angle = math.radians((self.previous_heading + heading) / 2)
+                signed = distance if mode == "forward" else -distance
 
                 self.x += signed * math.cos(angle)
                 self.y += signed * math.sin(angle)
@@ -308,6 +296,7 @@ class MiniMap:
         self.previous_heading = heading
         self.previous_time = now
         self.previous_mode = current
+        self.previous_scale = abs(sum(applied)) / 0.8
 
     def snapshot(self):
         return dict(
@@ -322,7 +311,7 @@ class MiniMap:
             points=self.points,
             speeds_cm_s=self.SPEEDS,
             assumptions=(
-                "40% power, level tile floor; old 1 s trials "
+                "Linear PWM estimate from legacy tile trials at 0.40; speeds "
                 "extrapolated. Relative gyro heading; pivot "
                 "translation assumed zero. No encoders, "
                 "slip/coasting correction or SLAM. Reverse is "
@@ -347,15 +336,10 @@ def map_loop():
                     S["applied_drive"],
                     S["testing"],
                     all(m is not None for m in motors)
-                    and all(
-                        0 <= now - t < 0.2
-                        for t in motor_updated
-                    ),
+                    and all(0 <= now - t < 0.2 for t in motor_updated),
                 )
             except Exception as error:
-                minimap.invalidate(
-                    "Map error: " + str(error)[:100]
-                )
+                minimap.invalidate("Map error: " + str(error)[:100])
 
 
 @app.get("/api/map/status")
@@ -370,10 +354,7 @@ def api_map_reset():
         if (
             S["testing"]
             or S.get("motion_test_pending", 0)
-            or any(
-                abs(v) > 0.001
-                for v in S["applied_drive"]
-            )
+            or any(abs(v) > 0.001 for v in S["applied_drive"])
             or S["l"]
             or S["r"]
         ):
@@ -411,14 +392,12 @@ def api_map_export():
     return Response(
         payload,
         mimetype="application/json",
-        headers={
-            "Content-Disposition":
-                'attachment; filename="mini_map_v0.json"'
-        },
+        headers={"Content-Disposition": 'attachment; filename="mini_map_v0.json"'},
     )
 
 
 # ---------- CAMERA / DETECTION ----------
+
 
 def camera_loop():
     try:
@@ -566,10 +545,7 @@ def detect_loop():
             for c in streak:
                 streak[c] = streak[c] + 1 if c in seen else 0
 
-            S["alert"] = [
-                c for c, count in streak.items()
-                if count >= CFG["confirm"]
-            ]
+            S["alert"] = [c for c, count in streak.items() if count >= CFG["confirm"]]
 
             with cond:
                 out["jpg"] = cv2.imencode(
@@ -582,9 +558,7 @@ def detect_loop():
             n += 1
 
             if time.time() - t0 >= 2:
-                S["det_fps"] = round(
-                    n / (time.time() - t0), 1
-                )
+                S["det_fps"] = round(n / (time.time() - t0), 1)
                 n, t0 = 0, time.time()
 
         except Exception as e:
@@ -595,6 +569,7 @@ def detect_loop():
 
 
 # ---------- SYSTEM / AUDIO ----------
+
 
 def sh(cmd):
     try:
@@ -610,16 +585,10 @@ def sh(cmd):
 
 def sysinfo():
     with open("/proc/meminfo") as f:
-        m = {
-            line.split(":")[0]: int(line.split()[1])
-            for line in f
-            if ":" in line
-        }
+        m = {line.split(":")[0]: int(line.split()[1]) for line in f if ":" in line}
 
-    memory = round(
-        100 * (1 - m["MemAvailable"] / m["MemTotal"])
-    )
-    cpu = round(os.getloadavg()[0] / os.cpu_count() * 100)
+    memory = round(100 * (1 - m["MemAvailable"] / m["MemTotal"]))
+    cpu = S.get("cpu_percent")
     return memory, cpu
 
 
@@ -633,9 +602,7 @@ def beep(path, freq=440, dur=1.2, rate=48000):
             int(12000 * math.sin(2 * math.pi * freq * i / rate))
             for i in range(int(rate * dur))
         )
-        w.writeframes(
-            b"".join(struct.pack("<hh", v, v) for v in values)
-        )
+        w.writeframes(b"".join(struct.pack("<hh", v, v) for v in values))
 
 
 def play(path):
@@ -676,17 +643,23 @@ def record(sec):
             [],
             1,
             "",
-            "no microphone found (arecord -l is empty): "
-            "plug in the USB mic",
+            "no microphone found (arecord -l is empty): plug in the USB mic",
         )
 
     result = subprocess.run(
         [
-            "arecord", "-q", "-D", dev,
-            "-d", str(sec),
-            "-f", "S16_LE",
-            "-r", "16000",
-            "-c", "1",
+            "arecord",
+            "-q",
+            "-D",
+            dev,
+            "-d",
+            str(sec),
+            "-f",
+            "S16_LE",
+            "-r",
+            "16000",
+            "-c",
+            "1",
             path,
         ],
         capture_output=True,
@@ -704,15 +677,14 @@ def levels(path):
     def db(v):
         return 20 * math.log10(max(v, 1) / 32768)
 
-    rms = math.sqrt(
-        sum(x * x for x in samples) / max(len(samples), 1)
-    )
+    rms = math.sqrt(sum(x * x for x in samples) / max(len(samples), 1))
     peak = max((abs(x) for x in samples), default=0)
 
     return db(rms), db(peak)
 
 
 # ---------- MODULE TESTS ----------
+
 
 def t_sonar():
     d = sonar_ranges()
@@ -777,7 +749,7 @@ def t_echo():
 
 def t_motors():
     for i in (0, 1):
-        for v in (0.4, -0.4):
+        for v in (0.5, -0.5):
             drive(motors[i], v)
             time.sleep(0.5)
             drive(motors[i], 0)
@@ -820,12 +792,20 @@ def talk_worker():
         if player is None or player.poll() is not None:
             player = subprocess.Popen(
                 [
-                    "aplay", "-q", "-D", SPK,
-                    "-t", "raw",
-                    "-f", "S16_LE",
-                    "-r", "16000",
-                    "-c", "1",
-                    "-B", "200000",
+                    "aplay",
+                    "-q",
+                    "-D",
+                    SPK,
+                    "-t",
+                    "raw",
+                    "-f",
+                    "S16_LE",
+                    "-r",
+                    "16000",
+                    "-c",
+                    "1",
+                    "-B",
+                    "200000",
                 ],
                 stdin=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -850,9 +830,18 @@ def talk_worker():
 
 # ---------- ROUTES ----------
 
+
 @app.route("/")
 def index():
     return send_file(DASHBOARD_FILE)
+
+
+# Only expose the three console assets, never arbitrary project files.
+@app.get("/console.css")
+@app.get("/console.js")
+@app.get("/face-memory.js")
+def console_asset():
+    return send_file(os.path.join(HERE, "dashboard", request.path[1:]))
 
 
 @app.route("/video")
@@ -864,10 +853,7 @@ def video():
                 jpg = out["jpg"]
 
             if jpg:
-                yield (
-                    b"--f\r\nContent-Type: image/jpeg\r\n\r\n"
-                    + jpg + b"\r\n"
-                )
+                yield (b"--f\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n")
 
     return Response(
         gen(),
@@ -892,6 +878,47 @@ def api_drive():
             t=time.time(),
         )
 
+    return jsonify(ok=True)
+
+
+@app.post("/api/shutdown")
+def shutdown_robot():
+    # Keep ordinary movement stops and browser lifecycle events separate.
+    if request.headers.get("X-Robot-Action") != "shutdown":
+        return jsonify(ok=False), 403
+    with motor_lock:
+        if shutdown_pending.is_set():
+            return jsonify(ok=True)
+        shutdown_pending.set()
+        for motor in motors:
+            try:
+                drive(motor, 0)
+            except Exception:
+                app.logger.exception("Motor stop failed")
+
+    def terminate():
+        # End only audio children owned by this server on Raspberry Pi OS.
+        import glob
+
+        for path in glob.glob("/proc/self/task/*/children"):
+            try:
+                with open(path) as f:
+                    children = f.read().split()
+            except OSError:
+                continue
+            for pid in children:
+                try:
+                    if os.path.basename(os.readlink(f"/proc/{pid}/exe")) in (
+                        "aplay",
+                        "arecord",
+                    ):
+                        os.kill(int(pid), signal.SIGTERM)
+                except OSError:
+                    pass
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    threading.Timer(0.25, terminate).start()
+    app.view_functions["api_stop"]()
     return jsonify(ok=True)
 
 
@@ -930,12 +957,7 @@ def api_imu_calibrate():
 @app.post("/api/imu/zero")
 def api_imu_zero():
     with control_lock:
-        if (
-            S["testing"]
-            or any(S["applied_drive"])
-            or S["l"]
-            or S["r"]
-        ):
+        if S["testing"] or any(S["applied_drive"]) or S["l"] or S["r"]:
             return jsonify(
                 ok=False,
                 msg="Stop the robot first",
@@ -951,17 +973,13 @@ def api_imu_zero():
 
 @app.post("/api/safety")
 def api_safety():
-    S["safety"] = bool(
-        request.get_json(force=True).get("on", True)
-    )
+    S["safety"] = bool(request.get_json(force=True).get("on", True))
     return jsonify(ok=True)
 
 
 @app.post("/api/detect")
 def api_detect():
-    S["detect"] = bool(
-        request.get_json(force=True).get("on", False)
-    )
+    S["detect"] = bool(request.get_json(force=True).get("on", False))
     S["det_state"] = "starting..." if S["detect"] else "off"
     return jsonify(ok=True)
 
@@ -1009,10 +1027,18 @@ def api_status():
         temp=temperature,
         throttled=S.get("throttled_cache", "unknown"),
         cpu=cpu,
+        power_status=power_status(S.get("throttled_cache")),
+        battery=(
+            S.get("battery", {})
+            if time.monotonic() - S.get("battery", {}).get("updated", 0) < 15
+            else dict(available=False, error="UPS data unavailable or stale")
+        ),
         mem=mem,
         drive=[S["l"], S["r"]],
         testing=S["testing"],
         stop_cm=CFG["stop_cm"],
+        brake_cm=guard_limits(CFG["stop_cm"])[0],
+        start_cm=guard_limits(CFG["stop_cm"])[1],
         detect=S["detect"],
         det_state=S["det_state"],
         det_fps=S["det_fps"],
@@ -1073,6 +1099,7 @@ def api_settings_set():
         if k in DEFAULTS:
             CFG[k] = type(DEFAULTS[k])(v)
 
+    normalize_limits()
     with open(CFG_FILE, "w") as f:
         json.dump(CFG, f, indent=2)
 
@@ -1081,7 +1108,9 @@ def api_settings_set():
 
 # ---------- STARTUP / CLEANUP ----------
 
+
 def cleanup():
+    shutdown_pending.set()
     map_stop.set()
 
     for m in motors:
@@ -1092,11 +1121,13 @@ def cleanup():
 
 
 def https_context():
-    directories = dict.fromkeys((
-        HERE,
-        os.path.dirname(os.path.abspath(__file__)),
-        os.getcwd(),
-    ))
+    directories = dict.fromkeys(
+        (
+            HERE,
+            os.path.dirname(os.path.abspath(__file__)),
+            os.getcwd(),
+        )
+    )
 
     for directory in directories:
         cert = os.path.join(directory, "cert.pem")
@@ -1125,15 +1156,23 @@ def https_context():
 # Connect the existing motion module directly.
 # It provides control(), sonar_loop() and /api/motion/* routes.
 from motion import install as install_motion
-install_motion(globals())
+
+control, sonar_loop = install_motion(globals())
+
+from person_tracking import install as install_tracking
+
+install_tracking(globals())
 
 from pilot import install as install_pilot
+
 install_pilot(globals())
 
 from hear import install as install_hear
+
 install_hear(globals())
 
 from talk_stream import install as install_talk_stream
+
 install_talk_stream(globals())
 
 
@@ -1145,12 +1184,32 @@ if __name__ == "__main__":
     imu.start()
 
     def firmware_monitor():
+        cpu_meter = CpuMeter()
         while True:
-            S["throttled_cache"] = sh(["vcgencmd", "get_throttled"]).replace("throttled=", "")
-            S["temperature_cache"] = sh(["vcgencmd", "measure_temp"]).replace("temp=", "").replace("'C", "")
+            try:
+                S["cpu_percent"] = cpu_meter.sample()
+            except Exception:
+                S["cpu_percent"] = None
+            S["throttled_cache"] = sh(["vcgencmd", "get_throttled"]).replace(
+                "throttled=", ""
+            )
+            S["temperature_cache"] = (
+                sh(["vcgencmd", "measure_temp"]).replace("temp=", "").replace("'C", "")
+            )
+            time.sleep(5)
+
+    def battery_monitor():
+        while True:
+            try:
+                S["battery"] = read_battery()
+            except Exception as error:
+                S["battery"] = dict(
+                    available=False, error=str(error)[:160], updated=time.monotonic()
+                )
             time.sleep(5)
 
     for worker in (
+        battery_monitor,
         firmware_monitor,
         control,
         sonar_loop,

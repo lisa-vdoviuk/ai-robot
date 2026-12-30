@@ -1,4 +1,5 @@
 """Live HEAR; shares microphone ownership with the existing recorder."""
+
 import atexit
 import os
 import select
@@ -11,6 +12,7 @@ from pathlib import Path
 
 from flask import jsonify, request, send_file
 from vad_engine import Detector
+from sound_events import SoundEvents
 
 
 def install(g, mic_lock, playback_hint):
@@ -22,12 +24,17 @@ def install(g, mic_lock, playback_hint):
         error="",
         speech=False,
         score=None,
+        speech_threshold=0.50,
         playback=False,
         updated=0.0,
         last_voice=None,
         events=0,
     )
     thread = None
+    sound = SoundEvents()
+    from response_check import install as install_response
+
+    response_feed, prompting = install_response(g, playback_hint)
 
     def update(**values):
         with lock:
@@ -38,6 +45,8 @@ def install(g, mic_lock, playback_hint):
         failed = False
         try:
             detector = Detector()
+            with lock:
+                sound.reset()
             device = g["find_mic"]()
             if not device:
                 raise RuntimeError("No USB microphone found")
@@ -45,9 +54,18 @@ def install(g, mic_lock, playback_hint):
             with tempfile.TemporaryFile() as errors:
                 proc = subprocess.Popen(
                     [
-                        "arecord", "-q", "-D", device,
-                        "-t", "raw", "-f", "S16_LE",
-                        "-r", "48000", "-c", "1",
+                        "arecord",
+                        "-q",
+                        "-D",
+                        device,
+                        "-t",
+                        "raw",
+                        "-f",
+                        "S16_LE",
+                        "-r",
+                        "48000",
+                        "-c",
+                        "1",
                     ],
                     stdout=subprocess.PIPE,
                     stderr=errors,
@@ -59,15 +77,11 @@ def install(g, mic_lock, playback_hint):
                 in_event = False
 
                 while not stop.is_set():
-                    ready, _, _ = select.select(
-                        [proc.stdout], [], [], 0.2
-                    )
+                    ready, _, _ = select.select([proc.stdout], [], [], 0.2)
 
                     if not ready:
                         if time.monotonic() - last_data > 3:
-                            raise RuntimeError(
-                                "Microphone stalled for 3 seconds"
-                            )
+                            raise RuntimeError("Microphone stalled for 3 seconds")
                         continue
 
                     raw = os.read(proc.stdout.fileno(), 2880)
@@ -84,16 +98,21 @@ def install(g, mic_lock, playback_hint):
                     if not size:
                         continue
 
-                    rows = detector.feed(
-                        pending[:size], playback_hint()
-                    )
+                    own_playback = playback_hint() or prompting()
+                    moving = any(g["S"].get("applied_drive", [0, 0]))
+                    with lock:
+                        detector.threshold = state["speech_threshold"]
+                        sound.feed(
+                            pending[:size], suppressed=bool(own_playback or moving)
+                        )
+                    rows = detector.feed(pending[:size], own_playback)
+                    response_feed(pending[:size], rows)
                     pending = pending[size:]
 
                     for row in rows:
                         # Keep the playback flag until this event closes.
                         own = row["playback_possible"] or bool(
-                            detector.event
-                            and detector.event["playback_possible"]
+                            detector.event and detector.event["playback_possible"]
                         )
                         active = row["speech_active"]
 
@@ -101,9 +120,9 @@ def install(g, mic_lock, playback_hint):
                             if active and not in_event:
                                 state["events"] += 1
                             if active and not own:
-                                state["last_voice"] = (
-                                    datetime.now(timezone.utc).isoformat()
-                                )
+                                state["last_voice"] = datetime.now(
+                                    timezone.utc
+                                ).isoformat()
 
                         in_event = active
                         update(
@@ -147,9 +166,7 @@ def install(g, mic_lock, playback_hint):
         body = request.get_json(silent=True) or {}
 
         if type(body.get("enabled")) is not bool:
-            return jsonify(
-                error="enabled must be true or false"
-            ), 400
+            return jsonify(error="enabled must be true or false"), 400
 
         with lock:
             if not body["enabled"]:
@@ -160,17 +177,12 @@ def install(g, mic_lock, playback_hint):
 
             if thread and thread.is_alive():
                 if stop.is_set():
-                    return jsonify(
-                        error="Still stopping; retry shortly"
-                    ), 409
+                    return jsonify(error="Still stopping; retry shortly"), 409
                 return jsonify(ok=True)
 
             if not mic_lock.acquire(False):
                 return jsonify(
-                    error=(
-                        "Microphone busy: finish the HEAR "
-                        "recording or audio test"
-                    )
+                    error=("Microphone busy: finish the HEAR recording or audio test")
                 ), 409
 
             stop.clear()
@@ -185,9 +197,7 @@ def install(g, mic_lock, playback_hint):
                 last_voice=None,
             )
 
-            thread = threading.Thread(
-                target=worker, daemon=True
-            )
+            thread = threading.Thread(target=worker, daemon=True)
             try:
                 thread.start()
             except Exception:
@@ -201,22 +211,15 @@ def install(g, mic_lock, playback_hint):
     def status():
         with lock:
             data = dict(state)
+            data["sound"] = sound.snapshot()
 
         now = time.monotonic()
-        data["fresh"] = (
-            data["mode"] == "listening"
-            and now - data.pop("updated") < 2
-        )
+        data["fresh"] = data["mode"] == "listening" and now - data.pop("updated") < 2
         data["speech"] = data["speech"] and data["fresh"]
 
         s = g["S"]
         stamp = s.get("see_result_at", 0)
-        see_fresh = bool(
-            s.get("cam")
-            and s.get("detect")
-            and stamp
-            and now - stamp < 2
-        )
+        see_fresh = bool(s.get("cam") and s.get("detect") and stamp and now - stamp < 2)
         person = see_fresh and "person" in s.get("alert", [])
         voice = data["speech"] and not data["playback"]
 
@@ -224,25 +227,60 @@ def install(g, mic_lock, playback_hint):
             see_fresh=see_fresh,
             person=person,
             signal=(
-                "both" if person and voice
-                else "person" if person
-                else "voice" if voice
+                "both"
+                if person and voice
+                else "person"
+                if person
+                else "voice"
+                if voice
                 else "none"
             ),
         )
         return jsonify(data)
 
+    @app.post("/api/monitor/sound")
+    def sound_control():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify(error="JSON object required"), 400
+        with lock:
+            if state["mode"] != "listening" or time.monotonic() - state["updated"] >= 2:
+                return jsonify(error="Enable HEAR and wait for fresh audio"), 409
+            if body.get("action") == "calibrate":
+                if any(g["S"].get("applied_drive", [0, 0])) or playback_hint():
+                    return jsonify(error="Stop motors and Talk before calibration"), 409
+                sound.reset()
+            elif body.get("action") == "speech_threshold":
+                threshold = body.get("threshold")
+                if threshold not in (0.35, 0.50):
+                    return jsonify(error="Select a supported speech threshold"), 400
+                state["speech_threshold"] = threshold
+            elif body.get("action") == "sensitivity":
+                value = body.get("margin_db")
+                if type(value) not in (int, float) or not 6 <= value <= 30:
+                    return jsonify(error="margin_db must be between 6 and 30"), 400
+                sound.margin = float(value)
+            else:
+                return jsonify(error="Unknown action"), 400
+        return jsonify(ok=True)
+
+    @app.get("/api/monitor/sound/export")
+    def sound_export():
+        with lock:
+            data = sound.snapshot()
+        response = jsonify(data)
+        response.headers["Content-Disposition"] = (
+            'attachment; filename="sound_events.json"'
+        )
+        return response
+
     @app.get("/monitor.js")
     def script():
-        return send_file(
-            Path(g["HERE"]) / "dashboard" / "monitor.js"
-        )
+        return send_file(Path(g["HERE"]) / "dashboard" / "monitor.js")
 
     @app.get("/mission.css")
     def style():
-        return send_file(
-            Path(g["HERE"]) / "dashboard" / "mission.css"
-        )
+        return send_file(Path(g["HERE"]) / "dashboard" / "mission.css")
 
     def cleanup():
         stop.set()

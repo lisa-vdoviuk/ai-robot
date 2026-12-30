@@ -1,4 +1,5 @@
-"""Short supervised motion trials using the existing motor control loop."""
+"""Drive arbitration, sonar interlocks, and supervised calibration trials."""
+
 import copy
 import json
 import math
@@ -17,22 +18,19 @@ class Trials:
         self.deadline = 0
 
     def active(self):
-        return (
-            self.run is not None
-            and self.run["state"] == "running"
-        )
+        return self.run is not None and self.run["state"] == "running"
 
     def begin(self, data, cfg, yaw, now):
         if self.run and not self.run.get("saved"):
-            raise ValueError(
-                "Save or discard the previous trial first"
-            )
+            raise ValueError("Save or discard the previous trial first")
 
         power = float(data["power"])
         duration = float(data["duration"])
 
-        if not math.isfinite(power) or not 0.2 <= power <= 0.6:
-            raise ValueError("Power must be 0.20 to 0.60")
+        if not math.isfinite(power) or not (0.51 + 0.49 * 29 / 99) <= power <= (
+            0.51 + 0.49 * 49 / 99
+        ):
+            raise ValueError("Select a supported calibration speed")
 
         if not math.isfinite(duration) or not 0.5 <= duration <= 3:
             raise ValueError("Duration must be 0.5 to 3 seconds")
@@ -52,6 +50,8 @@ class Trials:
             reason="",
             saved=False,
             power=power,
+            speed_scale_version=2,
+            speed_percent=round(1 + (power - 0.51) / 0.49 * 99, 3),
             duration_s=duration,
             direction=direction,
             surface=surface,
@@ -82,10 +82,7 @@ class Trials:
             run.update(
                 state=state,
                 reason=reason,
-                elapsed_s=(
-                    0 if run["start"] is None
-                    else now - run["start"]
-                ),
+                elapsed_s=(0 if run["start"] is None else now - run["start"]),
             )
 
     def command(self, now, imu_data):
@@ -94,16 +91,11 @@ class Trials:
 
         run = self.run
 
-        if (
-            not imu_data.get("valid")
-            or not imu_data.get("yaw_valid")
-        ):
+        if not imu_data.get("valid") or not imu_data.get("yaw_valid"):
             self.finish("aborted", "IMU data lost", now)
             return 0
 
-        run["yaw_delta_deg"] = (
-            imu_data["yaw_deg"] - run["yaw_start"]
-        )
+        run["yaw_delta_deg"] = imu_data["yaw_deg"] - run["yaw_start"]
         run["max_yaw_deg"] = max(
             run["max_yaw_deg"],
             abs(run["yaw_delta_deg"]),
@@ -116,10 +108,7 @@ class Trials:
                 now,
             )
 
-        elif (
-            run["start"] is not None
-            and now - run["start"] >= run["duration_s"]
-        ):
+        elif run["start"] is not None and now - run["start"] >= run["duration_s"]:
             self.finish(
                 "complete",
                 "Timed command ended",
@@ -146,13 +135,14 @@ def install(g):
     trials = Trials()
     file_lock = threading.Lock()
 
-    output_path = os.path.join(
-        g["HERE"], "motion_calibration.json"
-    )
+    output_path = os.path.join(g["HERE"], "motion_calibration.json")
 
     state["sonar_ts"] = [None, None]
 
     def stop(state_name="aborted", reason="Manual STOP"):
+        follower = g.get("person_tracker")
+        if follower:
+            follower.cancel(reason)
         trials.finish(
             state_name,
             reason,
@@ -170,7 +160,7 @@ def install(g):
             drive(motor, 0)
 
     def sonar_loop():
-        history = [[], []]
+        # DistanceSensor already filters its samples.
 
         while True:
             for i, sensor in enumerate(g["sonars"]):
@@ -178,26 +168,15 @@ def install(g):
                     try:
                         distance = sensor.distance * 100
 
-                        if (
-                            not math.isfinite(distance)
-                            or distance < 0
-                        ):
-                            raise ValueError(
-                                "Invalid sonar distance"
-                            )
-
-                        history[i] = (
-                            history[i] + [distance]
-                        )[-3:]
+                        if not math.isfinite(distance) or distance < 0:
+                            raise ValueError("Invalid sonar distance")
 
                         with lock:
                             state["dist"][i] = round(
-                                statistics.median(history[i]),
+                                distance,
                                 1,
                             )
-                            state["sonar_ts"][i] = (
-                                time.monotonic()
-                            )
+                            state["sonar_ts"][i] = time.monotonic()
 
                     except Exception:
                         with lock:
@@ -209,23 +188,22 @@ def install(g):
             time.sleep(0.05)
 
     def control():
+        latched = set()
         while True:
             with lock:
                 now = time.monotonic()
                 was_trial = trials.active()
+                follower = g.get("person_tracker")
+                was_follow = bool(follower and follower.active)
+                if was_trial and follower:
+                    follower.cancel("Motion calibration active")
 
                 if was_trial:
-                    value = trials.command(
-                        now, imu.snapshot()
-                    )
+                    value = trials.command(now, imu.snapshot())
                     left = right = value
 
                     if trials.active():
-                        index = (
-                            g["FRONT_SONAR"]
-                            if value > 0
-                            else g["REAR_SONAR"]
-                        )
+                        index = g["FRONT_SONAR"] if value > 0 else g["REAR_SONAR"]
                         timestamp = state["sonar_ts"][index]
 
                         if (
@@ -240,53 +218,72 @@ def install(g):
                             )
                             left = right = 0
 
+                elif was_follow:
+                    left, right = follower.command()
                 else:
                     left = state["l"]
                     right = state["r"]
 
-                    if (
-                        time.time() - state["t"]
-                        > cfg["watchdog"]
-                    ):
+                    if time.time() - state["t"] > cfg["watchdog"]:
                         left = right = 0
 
-                if imu.is_calibrating():
+                state["follow_requested"] = [left, right] if was_follow else [0.0, 0.0]
+                if imu.is_calibrating() or state.get("response_hold"):
                     left = right = 0
 
                 if not state["testing"]:
                     cap = cfg["max_speed"]
-                    a, b = (
-                        (right, left)
-                        if cfg["swap"]
-                        else (left, right)
-                    )
+                    a, b = (right, left) if cfg["swap"] else (left, right)
 
                     a = max(
                         -1.0,
                         min(
                             1.0,
-                            max(-cap, min(cap, a))
-                            * cfg["trim_l"],
+                            max(-cap, min(cap, a)) * cfg["trim_l"],
                         ),
                     )
                     b = max(
                         -1.0,
                         min(
                             1.0,
-                            max(-cap, min(cap, b))
-                            * cfg["trim_r"],
+                            max(-cap, min(cap, b)) * cfg["trim_r"],
                         ),
                     )
 
-                    front, rear = g["sonar_ranges"]()
+                    floor = 0.60 if a * b < 0 else 0.50
 
+                    def limited(v):
+                        return (
+                            math.copysign(min(cap, max(floor, abs(v))), v) if v else 0.0
+                        )
+
+                    a, b = limited(a), limited(b)
+
+                    def fresh(i):
+                        ts = state["sonar_ts"][i]
+                        return (
+                            state["dist"][i]
+                            if ts is not None and 0 <= time.monotonic() - ts <= 0.5
+                            else None
+                        )
+
+                    front = fresh(g["FRONT_SONAR"])
+                    rear = fresh(g["REAR_SONAR"])
+
+                    brake, start = g["guard_limits"](cfg["stop_cm"])
+                    previous = state["applied_drive"]
+                    enabled = state["safety"] or was_trial or was_follow
                     blocked = g["obstacle_blocks"](
                         a,
                         b,
                         front,
                         rear,
-                        cfg["stop_cm"],
-                        state["safety"] or was_trial,
+                        previous,
+                        brake,
+                        start,
+                        enabled,
+                        latched,
+                        not (was_trial or was_follow),
                     )
 
                     state.update(
@@ -295,6 +292,8 @@ def install(g):
                     )
 
                     if blocked:
+                        if follower and was_follow:
+                            follower.cancel("Sonar obstacle STOP")
                         a = b = 0
                         trials.finish(
                             "aborted",
@@ -302,19 +301,18 @@ def install(g):
                             now,
                         )
 
+                    if was_follow:
+                        a = max(-min(1.0, cap), min(1.0, cap, a))
+                        b = max(-min(1.0, cap), min(1.0, cap, b))
                     state["applied_drive"] = [a, b]
 
                     try:
                         drive(motors[0], a)
                         drive(motors[1], b)
+                        state["motor_command_at"] = time.monotonic()
 
                     except Exception as error:
-                        stop(
-                            reason=(
-                                "Motor output error: "
-                                + str(error)[:100]
-                            )
-                        )
+                        stop(reason=("Motor output error: " + str(error)[:100]))
 
                     if trials.active():
                         run = trials.run
@@ -322,13 +320,18 @@ def install(g):
                         if run["start"] is None:
                             run["start"] = time.monotonic()
 
-                        run["elapsed_s"] = (
-                            time.monotonic() - run["start"]
-                        )
+                        run["elapsed_s"] = time.monotonic() - run["start"]
                         run["applied"] = [a, b]
 
             time.sleep(0.02)
 
+    g["response_stop"] = stop
+    g["response_test_active"] = (
+        lambda: trials.active()
+        or state["testing"]
+        or state.get("motion_test_pending")
+        or imu.is_calibrating()
+    )
     g["control"] = control
     g["sonar_loop"] = sonar_loop
 
@@ -356,8 +359,7 @@ def install(g):
 
                 if _original.__name__ == "api_test":
                     state["motion_test_pending"] = (
-                        state.get("motion_test_pending", 0)
-                        + 1
+                        state.get("motion_test_pending", 0) + 1
                     )
                 else:
                     return _original(*args, **kwargs)
@@ -405,38 +407,22 @@ def install(g):
                     or imu.is_calibrating()
                     or trials.active()
                 ):
+                    raise ValueError("Another test/calibration is running")
+
+                if not state["safety"] or any(m is None for m in motors):
                     raise ValueError(
-                        "Another test/calibration is running"
+                        "Enable sonar safety; both motors must be available"
                     )
 
                 if (
-                    not state["safety"]
-                    or any(m is None for m in motors)
-                ):
-                    raise ValueError(
-                        "Enable sonar safety; both motors "
-                        "must be available"
-                    )
-
-                if (
-                    any(
-                        abs(v) > 0.001
-                        for v in state["applied_drive"]
-                    )
+                    any(abs(v) > 0.001 for v in state["applied_drive"])
                     or state["l"]
                     or state["r"]
                 ):
-                    raise ValueError(
-                        "Stop the robot before starting"
-                    )
+                    raise ValueError("Stop the robot before starting")
 
-                if (
-                    not imu_data.get("valid")
-                    or not imu_data.get("yaw_valid")
-                ):
-                    raise ValueError(
-                        "Calibrate IMU and reset its angle first"
-                    )
+                if not imu_data.get("valid") or not imu_data.get("yaw_valid"):
+                    raise ValueError("Calibrate IMU and reset its angle first")
 
                 trials.begin(
                     request.get_json(force=True),
@@ -469,10 +455,7 @@ def install(g):
         with lock:
             data = request.get_json(force=True)
 
-            if (
-                not trials.active()
-                or data.get("id") != trials.run["id"]
-            ):
+            if not trials.active() or data.get("id") != trials.run["id"]:
                 return jsonify(ok=False), 409
 
             if time.monotonic() > trials.deadline:
@@ -515,14 +498,8 @@ def install(g):
             data = request.get_json(force=True)
             distance = float(data["distance_cm"])
 
-            if (
-                not math.isfinite(distance)
-                or not 0 < distance <= 1000
-            ):
-                raise ValueError(
-                    "Enter measured distance: "
-                    ">0 and <=1000 cm"
-                )
+            if not math.isfinite(distance) or not 0 < distance <= 1000:
+                raise ValueError("Enter measured distance: >0 and <=1000 cm")
 
             with file_lock:
                 with lock:
@@ -533,9 +510,7 @@ def install(g):
                         or run["state"] == "running"
                         or run["id"] != data.get("id")
                     ):
-                        raise ValueError(
-                            "Select the completed trial"
-                        )
+                        raise ValueError("Select the completed trial")
 
                 run.update(
                     distance_cm=distance,
@@ -549,9 +524,7 @@ def install(g):
                 )
 
                 run["speed_cm_s"] = (
-                    distance / run["elapsed_s"]
-                    if run["elapsed_s"] > 0
-                    else None
+                    distance / run["elapsed_s"] if run["elapsed_s"] > 0 else None
                 )
                 run["saved"] = True
 
@@ -561,15 +534,11 @@ def install(g):
                 }
 
                 if os.path.exists(output_path):
-                    with open(
-                        output_path, encoding="utf-8"
-                    ) as file:
+                    with open(output_path, encoding="utf-8") as file:
                         document = json.load(file)
 
                 document["trials"] = [
-                    item
-                    for item in document["trials"]
-                    if item["id"] != run["id"]
+                    item for item in document["trials"] if item["id"] != run["id"]
                 ] + [run]
 
                 condition_keys = (
@@ -585,28 +554,16 @@ def install(g):
                     item["speed_cm_s"]
                     for item in document["trials"]
                     if item["usable"]
-                    and all(
-                        item[key] == run[key]
-                        for key in condition_keys
-                    )
+                    and all(item[key] == run[key] for key in condition_keys)
                 ]
 
                 # This model applies only to matching conditions.
                 document["latest_model"] = dict(
-                    conditions={
-                        key: run[key]
-                        for key in condition_keys
-                    },
+                    conditions={key: run[key] for key in condition_keys},
                     count=len(group),
                     ready=len(group) >= 3,
-                    mean_cm_s=(
-                        statistics.mean(group)
-                        if group else None
-                    ),
-                    std_cm_s=(
-                        statistics.pstdev(group)
-                        if group else None
-                    ),
+                    mean_cm_s=(statistics.mean(group) if group else None),
+                    std_cm_s=(statistics.pstdev(group) if group else None),
                 )
 
                 with open(
@@ -628,10 +585,7 @@ def install(g):
                 )
 
                 with lock:
-                    if (
-                        trials.run
-                        and trials.run["id"] == run["id"]
-                    ):
+                    if trials.run and trials.run["id"] == run["id"]:
                         trials.run.update(run)
 
                 return jsonify(
@@ -688,3 +642,4 @@ def install(g):
             )
         ),
     )
+    return control, sonar_loop

@@ -1,0 +1,12 @@
+# Runtime packages. See docs/setup.md for Pi OS packages and model files.
+Flask
+gpiozero
+smbus2
+numpy
+scipy
+Pillow
+opencv-python
+ultralytics
+ncnn
+onnxruntime
+vosk

@@ -2,6 +2,23 @@
 
 Status: setup notes derived from source inspection, not a clean-install test or a pinned environment lock. The tested robot uses a Raspberry Pi 5 with 4 GB RAM; confirm the deployed OS/package versions before claiming reproducibility.
 
+## Prepare the Pi
+
+Start with the [BCM assignment table](hardware.md). Use a 64-bit Pi OS installation with camera and I2C access. From the repository root:
+
+```bash
+sudo apt update
+sudo apt install python3-venv python3-picamera2 python3-gpiozero python3-lgpio python3-smbus alsa-utils
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pip check
+arecord -l
+aplay -l
+```
+
+Check wheel availability for your Python and ARM versions, especially Vosk, NCNN and ONNX Runtime. Keep NumPy compatible with the OS camera bindings. Do not start the service on a laptop for a syntax check. Importing the entry point initializes hardware.
+
 ## Hardware and system interfaces
 
 - Pi camera through Picamera2/libcamera.
@@ -35,7 +52,7 @@ The active detector searches, in order:
 3. `models/yolo11n.pt`
 4. `yolo11n.pt`
 
-It warms up a locally supplied pretrained model. Obtain weights through the upstream distribution and record the selected artifact/version. This guide does not bundle weights.
+Provision a local export before going offline. If no candidate exists, Ultralytics may try to fetch the checkpoint. Obtain weights through the upstream distribution and record the selected artifact/version. This guide does not bundle weights.
 
 Silero expects `backend/models/silero_vad.onnx` and verifies its SHA-256:
 
@@ -44,6 +61,18 @@ Silero expects `backend/models/silero_vad.onnx` and verifies its SHA-256:
 ```
 
 The adapter references upstream commit `1e261b036686cd0017d500ee96acd1c4ba572a9d`. The model is separate from the source release.
+
+### Model sources
+
+| Feature | Source | Local destination |
+| --- | --- | --- |
+| SEE | [YOLO11n](https://docs.ultralytics.com/integrations/ncnn/) exported for NCNN at image size 320 | `models/yolo11n_ncnn_model/` |
+| HEAR | [Silero](https://github.com/snakers4/silero-vad/tree/1e261b036686cd0017d500ee96acd1c4ba572a9d/src/silero_vad/data) | `backend/models/silero_vad.onnx` |
+| Response | [Vosk English small](https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip) extracted | `backend/models/vosk-model-small-en-us-0.15/` |
+| Face detection | [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) | `backend/models/face_detection_yunet_2023mar.onnx` |
+| Face features | [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) | `backend/models/face_recognition_sface_2021dec.onnx` |
+
+Download actual model binaries rather than Git LFS pointer files. Check the speech model with `sha256sum backend/models/silero_vad.onnx`. Face profiles persist under `~/.local/share/robot-scout/face_memory.sqlite3`. Restrict access to the Pi account and remove profiles after the agreed retention period.
 
 ## HTTPS and startup
 
@@ -66,6 +95,10 @@ Visit `https://<pi-ip>:8000`. Talk requires a current browser with AudioWorklet 
 
 Operate on a trusted local network. HTTPS encrypts transport; it is not user authentication. The current Flask server is a prototype deployment, not an internet-facing service.
 
-## Verification still needed
+## Before each session
 
-Record OS, Python and dependency versions from the actual Pi; validate installation on a fresh system; measure long-running concurrent camera/HEAR/Talk behavior; publish a sanitized wiring diagram and hardware bill of materials.
+Check the live image and both sonar readings with motors disabled. Verify the stop controls in a clear test area. Calibrate the stationary IMU, zero the heading and reset the map. Calibrate HEAR for 12 seconds with the room in its test condition. Export logs before shutdown.
+
+## Offline audio analysis
+
+From the repository root, install `python -m pip install -r tools/requirements.txt` and run `python tools/analyze_recordings.py archive.zip --out hear_figures` on a HEAR export. Keep the archive and generated participant material private.

@@ -1,4 +1,5 @@
 """Ordered PCM transport with bounded buffering and explicit failures."""
+
 import atexit
 import queue
 import subprocess
@@ -22,8 +23,13 @@ def install(g):
         with lock:
             if session["id"]:
                 return jsonify(error="Previous Talk session is still closing"), 409
-            session.update(id=uuid.uuid4().hex, seq=0, closing=False,
-                           last=time.monotonic(), error="")
+            session.update(
+                id=uuid.uuid4().hex,
+                seq=0,
+                closing=False,
+                last=time.monotonic(),
+                error="",
+            )
             state["talk_err"] = ""
             return jsonify(id=session["id"])
 
@@ -77,7 +83,7 @@ def install(g):
             with lock:
                 sid = session["id"]
             if not sid:
-                shutdown.wait(.05)
+                shutdown.wait(0.05)
                 continue
             player = None
             try:
@@ -90,11 +96,11 @@ def install(g):
                         break
                     if idle > 3:
                         raise RuntimeError("Talk timed out before audio arrived")
-                    shutdown.wait(.02)
+                    shutdown.wait(0.02)
                 with tempfile.TemporaryFile() as errors:
                     while not shutdown.is_set():
                         try:
-                            chunk = audio.get(timeout=.1)
+                            chunk = audio.get(timeout=0.1)
                         except queue.Empty:
                             with lock:
                                 if session["closing"]:
@@ -105,10 +111,25 @@ def install(g):
                             continue
                         if player is None:
                             player = subprocess.Popen(
-                                ["aplay", "-q", "-D", g["SPK"], "-t", "raw",
-                                 "-f", "S16_LE", "-r", "16000", "-c", "1",
-                                 "-B", "400000"],
-                                stdin=subprocess.PIPE, stderr=errors)
+                                [
+                                    "aplay",
+                                    "-q",
+                                    "-D",
+                                    g["SPK"],
+                                    "-t",
+                                    "raw",
+                                    "-f",
+                                    "S16_LE",
+                                    "-r",
+                                    "16000",
+                                    "-c",
+                                    "1",
+                                    "-B",
+                                    "400000",
+                                ],
+                                stdin=subprocess.PIPE,
+                                stderr=errors,
+                            )
                         # A watchdog also bounds a hung ALSA write.
                         timer = threading.Timer(2, player.kill)
                         timer.daemon = True
@@ -124,7 +145,9 @@ def install(g):
                         player.wait(timeout=3)
                         if player.returncode:
                             errors.seek(0)
-                            raise RuntimeError(errors.read(2000).decode(errors="replace"))
+                            raise RuntimeError(
+                                errors.read(2000).decode(errors="replace")
+                            )
             except Exception as exc:
                 state["talk_err"] = str(exc)
             finally:

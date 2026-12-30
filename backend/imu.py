@@ -5,6 +5,7 @@ Mount the board flat, components facing up.
 Relative Z rotation assumes motion on a level floor.
 Calibration is held in memory and must be repeated after restart.
 """
+
 import math
 import statistics
 import struct
@@ -16,9 +17,7 @@ def decode_sample(data):
     if len(data) != 14:
         raise ValueError("MPU6050: expected 14 bytes")
 
-    ax, ay, az, temperature, gx, gy, gz = struct.unpack(
-        ">7h", bytes(data)
-    )
+    ax, ay, az, temperature, gx, gy, gz = struct.unpack(">7h", bytes(data))
 
     accel = [v / 16384.0 for v in (ax, ay, az)]
     gyro = [v / 131.0 for v in (gx, gy, gz)]
@@ -76,9 +75,7 @@ class MPU6050:
 
             if values.get("valid") is False:
                 if self.cal_start is not None:
-                    self.fail_calibration(
-                        "Sensor disconnected during calibration"
-                    )
+                    self.fail_calibration("Sensor disconnected during calibration")
 
                 self.state.update(
                     bias_dps=None,
@@ -97,27 +94,18 @@ class MPU6050:
             now = time.monotonic()
 
             if self.cal_start is not None and now - self.cal_start > 8:
-                self.fail_calibration(
-                    "Calibration timed out: no continuous data"
-                )
+                self.fail_calibration("Calibration timed out: no continuous data")
 
             result = dict(self.state)
             result["yaw_elapsed_s"] = (
-                None if self.yaw_start is None
-                else round(now - self.yaw_start, 1)
+                None if self.yaw_start is None else round(now - self.yaw_start, 1)
             )
 
         ts = result["ts_mono"]
         age = None if ts is None else max(0, now - ts)
 
-        result["age_ms"] = (
-            None if age is None else round(age * 1000)
-        )
-        result["valid"] = bool(
-            result["valid"]
-            and age is not None
-            and age <= 0.5
-        )
+        result["age_ms"] = None if age is None else round(age * 1000)
+        result["valid"] = bool(result["valid"] and age is not None and age <= 0.5)
 
         if not result["valid"]:
             for key in (
@@ -160,9 +148,7 @@ class MPU6050:
                 who = bus.read_byte_data(address, 0x75)
 
                 if who != 0x68:
-                    raise ValueError(
-                        f"unexpected WHO_AM_I 0x{who:02x}"
-                    )
+                    raise ValueError(f"unexpected WHO_AM_I 0x{who:02x}")
 
             except (OSError, ValueError) as e:
                 errors.append(f"0x{address:02x}: {e}")
@@ -188,10 +174,7 @@ class MPU6050:
 
             for register, value in settings:
                 if bus.read_byte_data(address, register) != value:
-                    raise OSError(
-                        "MPU6050 configuration mismatch at "
-                        f"0x{register:02x}"
-                    )
+                    raise OSError(f"MPU6050 configuration mismatch at 0x{register:02x}")
 
             self.publish(
                 available=True,
@@ -204,8 +187,7 @@ class MPU6050:
             return address
 
         raise OSError(
-            "MPU6050 not found on I2C bus %s; %s"
-            % (self.bus_number, "; ".join(errors))
+            "MPU6050 not found on I2C bus %s; %s" % (self.bus_number, "; ".join(errors))
         )
 
     def run(self):
@@ -237,9 +219,7 @@ class MPU6050:
                 while not self.stop_event.is_set():
                     if bus.read_byte_data(address, 0x3A) & 1:
                         values = decode_sample(
-                            bus.read_i2c_block_data(
-                                address, 0x3B, 14
-                            )
+                            bus.read_i2c_block_data(address, 0x3B, 14)
                         )
                         last_data = time.monotonic()
 
@@ -256,9 +236,7 @@ class MPU6050:
                             self.update_estimate(last_data)
 
                     elif time.monotonic() - last_data > 1:
-                        raise OSError(
-                            "MPU6050: no fresh data-ready signal"
-                        )
+                        raise OSError("MPU6050: no fresh data-ready signal")
 
                     self.stop_event.wait(0.02)
 
@@ -291,11 +269,7 @@ class MPU6050:
             if self.cal_start is not None:
                 return False, "Calibration already running"
 
-            if (
-                not self.state["valid"]
-                or ts is None
-                or now - ts > 0.2
-            ):
+            if not self.state["valid"] or ts is None or now - ts > 0.2:
                 return False, "No fresh IMU data"
 
             self.cal_start = now
@@ -316,7 +290,7 @@ class MPU6050:
                 yaw_valid=False,
             )
 
-            return True, "Keep robot still and level for 6 seconds"
+            return True, "Keep robot still and level for 6–12 seconds"
 
     def fail_calibration(self, message):
         # Caller holds self.lock.
@@ -335,32 +309,22 @@ class MPU6050:
         a = s["accel_g"]
         g = s["gyro_dps"]
 
-        dt = (
-            None if self.previous is None
-            else now - self.previous[0]
-        )
+        dt = None if self.previous is None else now - self.previous[0]
         saturated = any(abs(v) >= 249 for v in g)
 
         if self.cal_start is not None:
             elapsed = now - self.cal_start
             s["progress"] = min(
-                100, round(elapsed / 6 * 100)
+                99, round(min(elapsed / 6, len(self.samples) / 150) * 100)
             )
 
             # One second to settle, followed by five seconds of samples.
             if elapsed >= 1:
                 if dt is None or not 0 < dt <= 0.2:
-                    self.fail_calibration(
-                        "Sample gap: retry calibration"
-                    )
+                    self.fail_calibration("Sample gap: retry calibration")
 
-                elif (
-                    not 0.85 <= s["accel_norm_g"] <= 1.15
-                    or a[2] < 0.9
-                ):
-                    self.fail_calibration(
-                        "Keep board flat and robot stationary"
-                    )
+                elif not 0.85 <= s["accel_norm_g"] <= 1.15 or a[2] < 0.9:
+                    self.fail_calibration("Keep board flat and robot stationary")
 
                 elif max(abs(v) for v in g) > 5:
                     self.fail_calibration(
@@ -368,37 +332,30 @@ class MPU6050:
                     )
 
                 else:
-                    self.samples.append(
-                        (a[:], g[:], s["temp_c"])
-                    )
+                    self.samples.append((a[:], g[:], s["temp_c"]))
                     s["sample_count"] = len(self.samples)
 
-                    if elapsed >= 6:
+                    if elapsed >= 6 and (len(self.samples) >= 150 or elapsed >= 12):
                         if len(self.samples) < 150:
                             self.fail_calibration(
-                                "Too few samples: retry with less CPU load"
+                                "Too few samples after 12 s: check CPU load and power"
                             )
 
                         else:
                             gyro_std = [
                                 statistics.pstdev(
-                                    sample[1][i]
-                                    for sample in self.samples
+                                    sample[1][i] for sample in self.samples
                                 )
                                 for i in range(3)
                             ]
                             accel_std = [
                                 statistics.pstdev(
-                                    sample[0][i]
-                                    for sample in self.samples
+                                    sample[0][i] for sample in self.samples
                                 )
                                 for i in range(3)
                             ]
 
-                            if (
-                                max(gyro_std) > 0.35
-                                or max(accel_std) > 0.02
-                            ):
+                            if max(gyro_std) > 0.35 or max(accel_std) > 0.02:
                                 self.fail_calibration(
                                     "Movement/vibration detected: retry"
                                 )
@@ -406,14 +363,12 @@ class MPU6050:
                             else:
                                 bias = [
                                     statistics.mean(
-                                        sample[1][i]
-                                        for sample in self.samples
+                                        sample[1][i] for sample in self.samples
                                     )
                                     for i in range(3)
                                 ]
                                 temperature = statistics.mean(
-                                    sample[2]
-                                    for sample in self.samples
+                                    sample[2] for sample in self.samples
                                 )
 
                                 s.update(
@@ -432,32 +387,21 @@ class MPU6050:
                                 dt = None
 
         if s["bias_dps"] is not None:
-            corrected = [
-                value - bias
-                for value, bias in zip(g, s["bias_dps"])
-            ]
+            corrected = [value - bias for value, bias in zip(g, s["bias_dps"])]
             s["corrected_dps"] = corrected
 
-            if (
-                saturated
-                or (dt is not None and not 0 < dt <= 0.2)
-            ):
+            if saturated or (dt is not None and not 0 < dt <= 0.2):
                 s.update(
                     yaw_valid=False,
                     yaw_deg=None,
                     calibration_error=(
-                        "Angle lost: sample gap or gyro range exceeded; "
-                        "reset angle"
+                        "Angle lost: sample gap or gyro range exceeded; reset angle"
                     ),
                 )
 
             if s["yaw_valid"] and dt is not None:
-                old_rate = (
-                    self.previous[1] - s["bias_dps"][2]
-                )
-                s["yaw_deg"] += (
-                    (old_rate + corrected[2]) * 0.5 * dt
-                )
+                old_rate = self.previous[1] - s["bias_dps"][2]
+                s["yaw_deg"] += (old_rate + corrected[2]) * 0.5 * dt
 
         self.previous = (now, g[2])
 
@@ -509,8 +453,7 @@ class MPU6050:
         if not 0.5 <= norm <= 1.5:
             return (
                 False,
-                f"Fresh data, but |a|={norm:.3f} g; "
-                "keep robot still and repeat",
+                f"Fresh data, but |a|={norm:.3f} g; keep robot still and repeat",
             )
 
         return True, (

@@ -1,276 +1,355 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Motion calibration</title>
-<style>
-body{
-  margin:0;padding:12px;background:#1b2e3b;
-  color:#e8eef2;font:15px/1.5 system-ui;
-}
-label{display:inline-block;margin:6px}
-input,select,button{
-  font:inherit;padding:8px;border-radius:6px;
-  border:1px solid #526875;background:#244052;color:white;
-}
-input[type=number]{width:85px}
-button{cursor:pointer;margin:5px}
-button:disabled{opacity:.45;cursor:default}
-#stop{background:#c93225}
-pre{white-space:pre-wrap;background:#12202b;padding:10px}
-small{color:#b7cad5}
-a{color:#58d9c8}
-</style>
-<link rel="stylesheet" href="/mission.css">
-</head>
-<body>
-<h3>Motion calibration</h3>
-<small>
-  Use a level, clear area. Calibrate the IMU and enable sonar protection.
-  Start with 0.5 s. Keep this tab open during the run.
-</small>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Motion calibration</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 12px;
+        background: #1b2e3b;
+        color: #e8eef2;
+        font: 15px/1.5 system-ui;
+      }
+      label {
+        display: inline-block;
+        margin: 6px;
+      }
+      input,
+      select,
+      button {
+        font: inherit;
+        padding: 8px;
+        border-radius: 6px;
+        border: 1px solid #526875;
+        background: #244052;
+        color: white;
+      }
+      input[type="number"] {
+        width: 85px;
+      }
+      button {
+        cursor: pointer;
+        margin: 5px;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      #stop {
+        background: #c93225;
+      }
+      pre {
+        white-space: pre-wrap;
+        background: #12202b;
+        padding: 10px;
+      }
+      small {
+        color: #b7cad5;
+      }
+      a {
+        color: #58d9c8;
+      }
+    </style>
+    <link rel="stylesheet" href="/mission.css" />
+  </head>
+  <body>
+    <h3>Search setup — motion calibration</h3>
+    <p>
+      Prepare a short, clear lane on the demonstration floor. Keep the same speed, settings and
+      battery/session label for all measured runs.
+    </p>
+    <ol>
+      <li>Calibrate the IMU while stationary; reset its angle.</li>
+      <li>Use speed 30 and a 0.5-second trial to check clearance.</li>
+      <li>Then select 2 seconds and complete three forward runs.</li>
+      <li>
+        Measure travel from the same point on the chassis until fully stopped. Save each measurement
+        before the next run.
+      </li>
+      <li>
+        Export the report to prepare short search movements. Autonomous search is not enabled yet.
+      </li>
+    </ol>
+    <small>
+      Use a level, clear area. Calibrate the IMU and enable sonar protection. Start with 0.5 s. Keep
+      this tab open during the run.
+    </small>
 
-<div>
-  <label>
-    Direction
-    <select id="direction">
-      <option value="forward">Forward</option>
-      <option value="reverse">Reverse</option>
-    </select>
-  </label>
-  <label>
-    Power %
-    <input id="power" type="number"
-           min="20" max="60" step="5" value="40">
-  </label>
-  <label>
-    Duration, s
-    <input id="duration" type="number"
-           min="0.5" max="3" step="0.5" value="0.5">
-  </label>
-  <label>
-    Surface
-    <input id="surface" value="tile">
-  </label>
-  <label>
-    Battery / session
-    <input id="battery" placeholder="Example: fully charged, session A">
-  </label>
-</div>
+    <div>
+      <label>
+        Direction
+        <select id="direction">
+          <option value="forward">Forward</option>
+          <option value="reverse">Reverse</option>
+        </select>
+      </label>
+      <label>
+        Speed %
+        <input id="power" type="number" min="30" max="50" step="1" value="30" />
+      </label>
+      <label>
+        Duration, s
+        <input id="duration" type="number" min="0.5" max="3" step="0.5" value="0.5" />
+      </label>
+      <label>
+        Surface
+        <input id="surface" value="tile" />
+      </label>
+      <label>
+        Battery / session
+        <input id="battery" placeholder="Example: fully charged, session A" />
+      </label>
+    </div>
 
-<button id="start">Start run</button>
-<button id="stop">STOP</button>
-<pre id="result">Waiting...</pre>
+    <button id="start">Start run</button>
+    <button id="stop">STOP</button>
+    <pre id="result">Waiting...</pre>
 
-<div>
-  <label>
-    Distance, cm
-    <input id="distance" type="number" min="0.1" step="0.1">
-  </label>
-  <label>
-    Notes
-    <input id="notes" placeholder="Slippage, drift, etc.">
-  </label>
-</div>
+    <div>
+      <label>
+        Distance, cm
+        <input id="distance" type="number" min="0.1" step="0.1" />
+      </label>
+      <label>
+        Notes
+        <input id="notes" placeholder="Slippage, drift, etc." />
+      </label>
+    </div>
 
-<button id="save">Save measurement</button>
-<button id="discard">Discard / next</button>
-<a href="/api/motion/export" target="_blank">Export JSON</a>
-<pre id="message"></pre>
+    <button id="save">Save measurement</button>
+    <button id="discard">Discard / next</button>
+    <button id="export">Export JSON</button>
+    <details id="exportPreview" hidden>
+      <summary>Report JSON — copy if download is blocked</summary>
+      <textarea
+        id="exportText"
+        readonly
+        rows="8"
+        style="width: 100%"
+        aria-label="Motion report JSON"
+      ></textarea>
+    </details>
+    <pre id="message"></pre>
 
-<small>
-  Speed here is distance until full stop divided by command duration.
-  The model applies only to the tested conditions, power and duration.
-</small>
+    <small>
+      Speed here is distance until full stop divided by command duration. The model applies only to
+      the tested conditions, power and duration.
+    </small>
 
-<script>
-const $ = id => document.getElementById(id);
-let run = null;
-let owned = null;
-let busy = false;
-let polling = false;
+    <script>
+      const $ = (id) => document.getElementById(id);
+      let run = null;
+      let owned = null;
+      let busy = false;
+      let polling = false;
+      $("battery").value = "Search-v0-" + new Date().toISOString().slice(0, 10);
+      $("export").onclick = async () => {
+        $("export").disabled = true;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 10000);
+        try {
+          const response = await fetch("/api/motion/export", {
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          if (!response.ok) throw Error("Export failed: HTTP " + response.status);
+          const data = await response.json();
+          const text = JSON.stringify(data, null, 2);
+          $("exportText").value = text;
+          $("exportPreview").hidden = false;
+          const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = "search_calibration_" + Date.now() + ".json";
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+          $("message").textContent =
+            "Report ready. If download is blocked, expand Report JSON and copy it.";
+        } catch (e) {
+          $("message").textContent = e.message;
+        } finally {
+          clearTimeout(timeout);
+          $("export").disabled = false;
+        }
+      };
 
-async function post(url, data = {}) {
-  const response = await fetch(url, {
-    method:'POST',
-    signal:AbortSignal.timeout(url.endsWith('/heartbeat') ? 700 : 2500),
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify(data)
-  });
-  const result = await response.json();
-  if (!response.ok || !result.ok) {
-    throw Error(result.msg || 'Request rejected');
-  }
-  return result;
-}
+      async function post(url, data = {}) {
+        const response = await fetch(url, {
+          method: "POST",
+          signal: AbortSignal.timeout(url.endsWith("/heartbeat") ? 700 : 2500),
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+        });
+        const result = await response.json();
+        if (!response.ok || !result.ok) {
+          throw Error(result.msg || "Request rejected");
+        }
+        return result;
+      }
 
-function render() {
-  const active = run && run.state === 'running';
-  $('start').disabled = busy || !!(run && !run.saved);
-  $('save').disabled = busy || !run || active;
-  $('discard').disabled = busy || !run || active;
+      function render() {
+        const active = run && run.state === "running";
+        $("start").disabled = busy || !!(run && !run.saved);
+        $("save").disabled = busy || !run || active;
+        $("discard").disabled = busy || !run || active;
 
-  ['direction','power','duration','surface','battery'].forEach(id => {
-    $(id).disabled = active || busy;
-  });
+        ["direction", "power", "duration", "surface", "battery"].forEach((id) => {
+          $(id).disabled = active || busy;
+        });
 
-  $('result').textContent = run
-    ? `State: ${run.state}
-Reason: ${run.reason || '-'}
+        $("result").textContent = run
+          ? `State: ${run.state}
+Reason: ${run.reason || "-"}
 Direction: ${run.direction}
 Command duration: ${run.elapsed_s.toFixed(3)} s
 Angle change: ${run.yaw_delta_deg.toFixed(2)}°
 Maximum deviation: ${run.max_yaw_deg.toFixed(2)}°
 L/R commands: ${JSON.stringify(run.applied)}
-Saved: ${run.saved ? 'yes' : 'no'}`
-    : 'Ready for a run';
-}
+Saved: ${run.saved ? "yes" : "no"}`
+          : "Ready for a run";
+      }
 
-async function action(fn) {
-  busy = true;
-  render();
-  try {
-    await fn();
-  } catch (error) {
-    $('message').textContent = error.message;
-  } finally {
-    busy = false;
-    render();
-  }
-}
+      async function action(fn) {
+        busy = true;
+        render();
+        try {
+          await fn();
+        } catch (error) {
+          $("message").textContent = error.message;
+        } finally {
+          busy = false;
+          render();
+        }
+      }
 
-$('start').onclick = () => action(async () => {
-  if (parent !== window && parent.location.hash !== '#tests') {
-    throw Error('Open Tests');
-  }
+      $("start").onclick = () =>
+        action(async () => {
+          if (parent !== window && parent.location.hash !== "#tests") {
+            throw Error("Open Tests");
+          }
 
-  const result = await post('/api/motion/start', {
-    direction:$('direction').value,
-    power:+$('power').value / 100,
-    duration:+$('duration').value,
-    surface:$('surface').value,
-    battery:$('battery').value
-  });
+          const result = await post("/api/motion/start", {
+            direction: $("direction").value,
+            power: 0.51 + (0.49 * (+$("power").value - 1)) / 99,
+            duration: +$("duration").value,
+            surface: $("surface").value,
+            battery: $("battery").value,
+          });
 
-  run = result.run;
-  owned = run.id;
-  $('distance').value = '';
-  $('message').textContent = 'Run started';
-});
+          run = result.run;
+          owned = run.id;
+          $("distance").value = "";
+          $("message").textContent = "Run started";
+        });
 
-async function stop() {
-  owned = null;
-  await post('/api/stop');
-  await poll();
-}
+      async function stop() {
+        owned = null;
+        await post("/api/stop");
+        await poll();
+      }
 
-$('stop').onclick = () => action(stop);
+      $("stop").onclick = () => action(stop);
 
-$('save').onclick = () => action(async () => {
-  const result = await post('/api/motion/save', {
-    id:run.id,
-    distance_cm:+$('distance').value,
-    notes:$('notes').value
-  });
+      $("save").onclick = () =>
+        action(async () => {
+          const result = await post("/api/motion/save", {
+            id: run.id,
+            distance_cm: +$("distance").value,
+            notes: $("notes").value,
+          });
 
-  run = result.run;
-  const model = result.model;
-  const mean = model.mean_cm_s == null
-    ? '-' : model.mean_cm_s.toFixed(2);
-  const std = model.std_cm_s == null
-    ? '-' : model.std_cm_s.toFixed(2);
+          run = result.run;
+          const model = result.model;
+          const mean = model.mean_cm_s == null ? "-" : model.mean_cm_s.toFixed(2);
+          const std = model.std_cm_s == null ? "-" : model.std_cm_s.toFixed(2);
 
-  $('message').textContent = `Saved.
-Usable for the model: ${run.usable ? 'yes' : 'no'}.
+          $("message").textContent = `Saved.
+Usable for the model: ${run.usable ? "yes" : "no"}.
 Repeats under these conditions: ${model.count}.
 Mean speed: ${mean} cm/s.
 Standard deviation: ${std} cm/s.
-${model.ready
-  ? 'At least 3 repeats available.'
-  : 'At least 3 usable repeats are required.'}`;
-});
+${model.ready ? "At least 3 repeats available." : "At least 3 usable repeats are required."}`;
+        });
 
-$('discard').onclick = () => action(async () => {
-  await post('/api/motion/discard');
-  run = null;
-  owned = null;
-});
+      $("discard").onclick = () =>
+        action(async () => {
+          await post("/api/motion/discard");
+          run = null;
+          owned = null;
+        });
 
-async function poll() {
-  if (polling || busy) return;
+      async function poll() {
+        if (polling || busy) return;
 
-  const ownerAtStart = owned;
-  polling = true;
+        const ownerAtStart = owned;
+        polling = true;
 
-  try {
-    const response = await fetch('/api/motion/status', {
-      cache:'no-store', signal:AbortSignal.timeout(2500)
-    });
-    if (!response.ok) throw Error('Connection unavailable');
+        try {
+          const response = await fetch("/api/motion/status", {
+            cache: "no-store",
+            signal: AbortSignal.timeout(2500),
+          });
+          if (!response.ok) throw Error("Connection unavailable");
 
-    const result = await response.json();
+          const result = await response.json();
 
-    // Ignore responses started before a new local action/trial.
-    if (busy || owned !== ownerAtStart) return;
+          // Ignore responses started before a new local action/trial.
+          if (busy || owned !== ownerAtStart) return;
 
-    run = result.run;
+          run = result.run;
 
-    if (run && run.id === owned && run.state !== 'running') {
-      owned = null;
-    }
-    render();
+          if (run && run.id === owned && run.state !== "running") {
+            owned = null;
+          }
+          render();
+        } catch (error) {
+          $("message").textContent = "Server connection unavailable";
+        } finally {
+          polling = false;
+        }
+      }
 
-  } catch (error) {
-    $('message').textContent = 'Server connection unavailable';
-  } finally {
-    polling = false;
-  }
-}
+      let heartbeatPending = false;
 
-let heartbeatPending = false;
+      setInterval(async () => {
+        if (!owned || heartbeatPending) return;
 
-setInterval(async () => {
-  if (!owned || heartbeatPending) return;
+        if (document.hidden || (parent !== window && parent.location.hash !== "#tests")) {
+          stop().catch(() => {});
+          return;
+        }
 
-  if (
-    document.hidden ||
-    (parent !== window && parent.location.hash !== '#tests')
-  ) {
-    stop().catch(() => {});
-    return;
-  }
+        const id = owned;
+        heartbeatPending = true;
 
-  const id = owned;
-  heartbeatPending = true;
+        try {
+          await post("/api/motion/heartbeat", { id });
+        } catch (error) {
+          // An old request must not clear a newer trial's ownership.
+          if (owned === id) owned = null;
+        } finally {
+          heartbeatPending = false;
+        }
+      }, 200);
 
-  try {
-    await post('/api/motion/heartbeat', {id});
-  } catch (error) {
-    // An old request must not clear a newer trial's ownership.
-    if (owned === id) owned = null;
-  } finally {
-    heartbeatPending = false;
-  }
-}, 200);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden && owned) {
+          stop().catch(() => {});
+        }
+      });
 
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && owned) {
-    stop().catch(() => {});
-  }
-});
+      addEventListener("pagehide", () => {
+        if (owned) {
+          navigator.sendBeacon("/api/stop", new Blob(["{}"], { type: "application/json" }));
+        }
+      });
 
-addEventListener('pagehide', () => {
-  if (owned) {
-    navigator.sendBeacon(
-      '/api/stop',
-      new Blob(['{}'], {type:'application/json'})
-    );
-  }
-});
-
-setInterval(poll, 250);
-poll();
-</script>
-</body>
+      setInterval(poll, 250);
+      poll();
+    </script>
+  </body>
 </html>

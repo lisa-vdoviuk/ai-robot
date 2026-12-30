@@ -1,4 +1,5 @@
 """SEE pilot recording and a persistent, preloaded YOLO baseline."""
+
 import copy
 import hashlib
 import importlib.metadata
@@ -52,21 +53,15 @@ def hardware_stats():
             for line in Path("/proc/meminfo").read_text().splitlines()
         )
 
-        result["system_used_mb"] = (
-            memory["MemTotal"] - memory["MemAvailable"]
-        ) / 1024
+        result["system_used_mb"] = (memory["MemTotal"] - memory["MemAvailable"]) / 1024
 
         status = Path("/proc/self/status").read_text()
-        result["server_rss_mb"] = (
-            int(re.search(r"VmRSS:\s+(\d+)", status)[1]) / 1024
-        )
+        result["server_rss_mb"] = int(re.search(r"VmRSS:\s+(\d+)", status)[1]) / 1024
         result["load_1min"] = os.getloadavg()[0]
 
-        result["temp_c"] = float(
-            Path(
-                "/sys/class/thermal/thermal_zone0/temp"
-            ).read_text()
-        ) / 1000
+        result["temp_c"] = (
+            float(Path("/sys/class/thermal/thermal_zone0/temp").read_text()) / 1000
+        )
 
     except (OSError, ValueError, TypeError):
         pass
@@ -108,15 +103,13 @@ class Recorder:
             return dict(
                 state=r["state"] if r else "idle",
                 id=r["id"] if r else None,
-                elapsed_s=(
-                    round(time.monotonic() - r["start"], 1)
-                    if r else 0
-                ),
+                elapsed_s=(round(time.monotonic() - r["start"], 1) if r else 0),
                 dropped=r["dropped"] if r else 0,
                 latest=self.latest,
                 recordings=self.recordings(),
                 deleted_recordings=[
-                    row for row in self.recordings(include_deleted=True)
+                    row
+                    for row in self.recordings(include_deleted=True)
                     if row.get("deleted")
                 ],
                 export=dict(self.export),
@@ -126,9 +119,7 @@ class Recorder:
         scene = str(data.get("scene", "")).strip()
 
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", scene):
-            raise ValueError(
-                "Scene: use 1–40 letters, digits, _ or -"
-            )
+            raise ValueError("Scene: use 1–40 letters, digits, _ or -")
 
         purpose = data.get("purpose", "pilot")
         if purpose not in ("pilot", "yolo_dataset"):
@@ -142,16 +133,36 @@ class Recorder:
                 value = str(dataset.get(key, "")).strip()
                 if not value or len(value) > 80:
                     raise ValueError("Required dataset field: " + key)
-            if dataset["pose"] not in ("standing", "sitting", "crouching", "lying", "occluded", "negative"):
+            if dataset["pose"] not in (
+                "standing",
+                "sitting",
+                "crouching",
+                "lying",
+                "occluded",
+                "negative",
+            ):
                 raise ValueError("Unknown pose")
             if dataset["lighting"] not in ("normal", "dim", "backlit"):
                 raise ValueError("Unknown lighting")
             distance = float(dataset["distance_m"])
             take = int(dataset["take"])
-            if not math.isfinite(distance) or not 0 <= distance <= 20 or not 1 <= take <= 100:
+            if (
+                not math.isfinite(distance)
+                or not 0 <= distance <= 20
+                or not 1 <= take <= 100
+            ):
                 raise ValueError("Invalid distance or take")
-            dataset = {key: str(dataset[key]).strip() for key in
-                       ("subject", "session", "pose", "lighting", "distance_m", "take")}
+            dataset = {
+                key: str(dataset[key]).strip()
+                for key in (
+                    "subject",
+                    "session",
+                    "pose",
+                    "lighting",
+                    "distance_m",
+                    "take",
+                )
+            }
             dataset.update(split="unassigned", annotation_status="unlabelled")
         seconds = float(data.get("seconds", 15))
 
@@ -159,19 +170,17 @@ class Recorder:
             raise ValueError("Duration: 5–30 seconds")
 
         if shutil.disk_usage(self.root).free < 1024**3:
-            raise ValueError(
-                "At least 1 GB of free disk space required"
-            )
+            raise ValueError("At least 1 GB of free disk space required")
 
         with self.lock:
             if self.run or self.export["state"] == "building":
-                raise ValueError(
-                    "Recording/finalization already running"
-                )
+                raise ValueError("Recording/finalization already running")
 
             identity = (
                 time.strftime("%Y%m%d_%H%M%S")
-                + "_" + scene + "_"
+                + "_"
+                + scene
+                + "_"
                 + uuid.uuid4().hex[:8]
             )
 
@@ -189,12 +198,8 @@ class Recorder:
                     "%Y-%m-%dT%H:%M:%SZ",
                     time.gmtime(),
                 ),
-                description=str(
-                    data.get("description", "")
-                )[:1000],
-                expected=str(
-                    data.get("expected", "unspecified")
-                )[:50],
+                description=str(data.get("description", ""))[:1000],
+                expected=str(data.get("expected", "unspecified"))[:50],
                 recording=dict(
                     format="MJPEG AVI",
                     nominal_fps=10,
@@ -242,20 +247,31 @@ class Recorder:
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", identity):
                 raise ValueError("Invalid recording ID")
             folder = self.root / identity
-            if (folder.is_symlink() or not folder.is_dir()
-                    or folder.resolve().parent != self.root.resolve()):
+            if (
+                folder.is_symlink()
+                or not folder.is_dir()
+                or folder.resolve().parent != self.root.resolve()
+            ):
                 raise ValueError("Unknown recording")
             meta_path = folder / "metadata.json"
             marker = folder / "_deleted.json"
-            if (meta_path.is_symlink() or marker.is_symlink()
-                    or Path(str(marker) + ".tmp").is_symlink()):
+            if (
+                meta_path.is_symlink()
+                or marker.is_symlink()
+                or Path(str(marker) + ".tmp").is_symlink()
+            ):
                 raise ValueError("Invalid recording path")
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
             if meta.get("purpose") != "yolo_dataset":
                 raise ValueError("Only YOLO dataset recordings can be deleted here")
             if deleted:
-                write_json(marker, dict(deleted=True, changed_utc=time.strftime(
-                    "%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+                write_json(
+                    marker,
+                    dict(
+                        deleted=True,
+                        changed_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    ),
+                )
             elif marker.exists():
                 marker.unlink()
             self.export_signature = self.export_path = None
@@ -265,111 +281,163 @@ class Recorder:
     def recordings(self, include_deleted=False):
         rows = []
         for folder in sorted(self.root.iterdir()):
-            if not folder.is_dir() or folder.is_symlink() or folder.name.startswith('_'):
+            if (
+                not folder.is_dir()
+                or folder.is_symlink()
+                or folder.name.startswith("_")
+            ):
                 continue
-            if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', folder.name):
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", folder.name):
                 continue
-            meta_path = folder / 'metadata.json'
+            meta_path = folder / "metadata.json"
             deleted = (folder / "_deleted.json").exists()
             if deleted and not include_deleted:
                 continue
             if not meta_path.is_file():
                 continue
             try:
-                meta = json.loads(meta_path.read_text(encoding='utf-8'))
-                report_path = folder / 'report.json'
-                report = json.loads(report_path.read_text(encoding='utf-8')) if report_path.is_file() else None
-                warnings = report.get('warnings', []) if report else ['Report missing; possibly interrupted recording']
-                rows.append(dict(
-                    id=folder.name, scene=meta.get('scene', '?'),
-                    purpose=meta.get('purpose', 'pilot'), dataset=meta.get('dataset'),
-                    deleted=deleted,
-                    expected=meta.get('expected', '?'),
-                    seconds=report.get('interval_seconds') if report else None,
-                    predictions=report.get('successful_predictions') if report else None,
-                    person_frames=report.get('frames_with_person_prediction') if report else None,
-                    warnings=warnings,
-                    status='reported' if report else 'incomplete',
-                    report_mtime=report_path.stat().st_mtime_ns if report else None,
-                ))
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                report_path = folder / "report.json"
+                report = (
+                    json.loads(report_path.read_text(encoding="utf-8"))
+                    if report_path.is_file()
+                    else None
+                )
+                warnings = (
+                    report.get("warnings", [])
+                    if report
+                    else ["Report missing; possibly interrupted recording"]
+                )
+                rows.append(
+                    dict(
+                        id=folder.name,
+                        scene=meta.get("scene", "?"),
+                        purpose=meta.get("purpose", "pilot"),
+                        dataset=meta.get("dataset"),
+                        deleted=deleted,
+                        expected=meta.get("expected", "?"),
+                        seconds=report.get("interval_seconds") if report else None,
+                        predictions=report.get("successful_predictions")
+                        if report
+                        else None,
+                        person_frames=report.get("frames_with_person_prediction")
+                        if report
+                        else None,
+                        warnings=warnings,
+                        status="reported" if report else "incomplete",
+                        report_mtime=report_path.stat().st_mtime_ns if report else None,
+                    )
+                )
             except (OSError, ValueError, TypeError, AttributeError) as error:
-                rows.append(dict(id=folder.name, scene='?', expected='?', seconds=None,
-                                 predictions=None, person_frames=None, status='unreadable',
-                                 report_mtime=None, warnings=[str(error)]))
+                rows.append(
+                    dict(
+                        id=folder.name,
+                        scene="?",
+                        expected="?",
+                        seconds=None,
+                        predictions=None,
+                        person_frames=None,
+                        status="unreadable",
+                        report_mtime=None,
+                        warnings=[str(error)],
+                    )
+                )
         return rows
 
     def export_all(self, purpose=None):
         with self.lock:
             if self.run:
-                raise ValueError('Finish the current recording first')
-            if self.export['state'] == 'building':
+                raise ValueError("Finish the current recording first")
+            if self.export["state"] == "building":
                 if purpose != self.export_purpose:
-                    raise ValueError('Another archive is building; wait for completion')
+                    raise ValueError("Another archive is building; wait for completion")
                 return dict(self.export)
             rows = self.recordings()
             if purpose:
                 rows = [r for r in rows if r.get("purpose") == purpose]
             if not rows:
-                raise ValueError('No saved recordings found')
-            signature = [(r['id'], r['report_mtime'], r['status']) for r in rows]
-            if (self.export['state'] == 'ready' and self.export_signature == signature
-                    and self.export_path and self.export_path.is_file()):
+                raise ValueError("No saved recordings found")
+            signature = [(r["id"], r["report_mtime"], r["status"]) for r in rows]
+            if (
+                self.export["state"] == "ready"
+                and self.export_signature == signature
+                and self.export_path
+                and self.export_path.is_file()
+            ):
                 return dict(self.export)
             identity = uuid.uuid4().hex
-            self.export = dict(state='building', id=identity, done=0, total=len(rows), error='', purpose=purpose)
+            self.export = dict(
+                state="building",
+                id=identity,
+                done=0,
+                total=len(rows),
+                error="",
+                purpose=purpose,
+            )
             self.export_signature = signature
             self.export_purpose = purpose
-            threading.Thread(target=self._export_worker, args=(rows, identity), daemon=True).start()
+            threading.Thread(
+                target=self._export_worker, args=(rows, identity), daemon=True
+            ).start()
             return dict(self.export)
 
     def _export_worker(self, rows, identity):
-        destination = self.root / '_exports'
-        temp = destination / (identity + '.tmp')
-        final = destination / (identity + '.zip')
+        destination = self.root / "_exports"
+        temp = destination / (identity + ".tmp")
+        final = destination / (identity + ".zip")
         try:
             destination.mkdir(exist_ok=True)
             entries = []
             for row in rows:
-                folder = self.root / row['id']
+                folder = self.root / row["id"]
                 if folder.is_symlink():
-                    raise ValueError('Recording folder changed during export')
+                    raise ValueError("Recording folder changed during export")
                 files = []
-                for path in sorted(folder.rglob('*')):
+                for path in sorted(folder.rglob("*")):
                     relative = path.relative_to(folder)
-                    if (path.is_symlink() or any(p.is_symlink() for p in path.parents if p != self.root)
-                            or not path.is_file() or path.name == 'bundle.zip'
-                            or path.suffix == '.tmp'):
+                    if (
+                        path.is_symlink()
+                        or any(p.is_symlink() for p in path.parents if p != self.root)
+                        or not path.is_file()
+                        or path.name == "bundle.zip"
+                        or path.suffix == ".tmp"
+                    ):
                         continue
-                    files.append((path, row['id'] + '/' + relative.as_posix()))
+                    files.append((path, row["id"] + "/" + relative.as_posix()))
                 entries.append(files)
             needed = sum(p.stat().st_size for files in entries for p, _ in files)
-            if shutil.disk_usage(destination).free < needed + 100*1024**2:
-                raise ValueError('Not enough free space for the combined ZIP')
+            if shutil.disk_usage(destination).free < needed + 100 * 1024**2:
+                raise ValueError("Not enough free space for the combined ZIP")
             manifest = dict(
-                schema=1, recording_count=len(rows), recordings=rows,
+                schema=1,
+                recording_count=len(rows),
+                recordings=rows,
                 purpose=self.export_purpose,
-                note='Selected stored recordings; interrupted records are included and flagged. '
-                     'Individual bundle.zip files omitted to avoid duplicate data. '
-                     'Original metadata is preserved; expected labels are not automatically corrected.'
+                note="Selected stored recordings; interrupted records are included and flagged. "
+                "Individual bundle.zip files omitted to avoid duplicate data. "
+                "Original metadata is preserved; expected labels are not automatically corrected.",
             )
-            with zipfile.ZipFile(temp, 'w', compression=zipfile.ZIP_STORED, allowZip64=True) as z:
-                z.writestr('manifest.json', json.dumps(manifest, ensure_ascii=False, indent=2))
+            with zipfile.ZipFile(
+                temp, "w", compression=zipfile.ZIP_STORED, allowZip64=True
+            ) as z:
+                z.writestr(
+                    "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2)
+                )
                 for index, files in enumerate(entries):
                     for path, name in files:
                         z.write(path, name)
                     with self.lock:
-                        self.export['done'] = index + 1
+                        self.export["done"] = index + 1
             os.replace(temp, final)
             with self.lock:
                 self.export_path = final
-                self.export.update(state='ready', bytes=final.stat().st_size)
+                self.export.update(state="ready", bytes=final.stat().st_size)
         except Exception as error:
             # Only our incomplete export file is removed; scene data is untouched.
             if temp.exists():
                 temp.unlink()
             with self.lock:
-                self.export.update(state='error', error=str(error))
-
+                self.export.update(state="error", error=str(error))
 
     def stop(self, reason="operator STOP"):
         with self.lock:
@@ -400,9 +468,7 @@ class Recorder:
             r["next_frame"] = stamp + 0.1
 
             try:
-                r["q"].put_nowait(
-                    ("frame", seq, stamp, jpg, None)
-                )
+                r["q"].put_nowait(("frame", seq, stamp, jpg, None))
             except queue.Full:
                 r["dropped"] += 1
 
@@ -435,9 +501,7 @@ class Recorder:
             r["inflight"] -= 1
 
             try:
-                r["q"].put_nowait(
-                    ("prediction", seq, stamp, jpg, result)
-                )
+                r["q"].put_nowait(("prediction", seq, stamp, jpg, result))
             except queue.Full:
                 r["dropped"] += 1
 
@@ -465,9 +529,7 @@ class Recorder:
             )
 
             if not writer.isOpened():
-                raise RuntimeError(
-                    "OpenCV MJPG video writer unavailable"
-                )
+                raise RuntimeError("OpenCV MJPG video writer unavailable")
 
             frames_file = open(
                 folder / "frames.jsonl",
@@ -491,21 +553,13 @@ class Recorder:
 
                 with self.lock:
                     if (
-                        now >= r["end"]
-                        or r["stop"].is_set()
+                        now >= r["end"] or r["stop"].is_set()
                     ) and drain_deadline is None:
                         r["state"] = "finalizing"
                         drain_deadline = now + 10
 
-                    done = (
-                        drain_deadline is not None
-                        and (
-                            (
-                                r["q"].empty()
-                                and r["inflight"] == 0
-                            )
-                            or now >= drain_deadline
-                        )
+                    done = drain_deadline is not None and (
+                        (r["q"].empty() and r["inflight"] == 0) or now >= drain_deadline
                     )
 
                 if done:
@@ -516,31 +570,20 @@ class Recorder:
                     sample["t_s"] = now - r["start"]
 
                     telemetry.append(sample)
-                    stats_file.write(
-                        json.dumps(sample) + "\n"
-                    )
+                    stats_file.write(json.dumps(sample) + "\n")
                     stats_file.flush()
 
                     next_stats = now + 1
 
-                    if (
-                        shutil.disk_usage(folder).free
-                        < 100 * 1024**2
-                    ):
-                        raise RuntimeError(
-                            "Disk space below 100 MB"
-                        )
+                    if shutil.disk_usage(folder).free < 100 * 1024**2:
+                        raise RuntimeError("Disk space below 100 MB")
 
                 try:
-                    kind, seq, stamp, jpg, result = (
-                        r["q"].get(timeout=0.05)
-                    )
+                    kind, seq, stamp, jpg, result = r["q"].get(timeout=0.05)
                 except queue.Empty:
                     continue
 
-                image_path = (
-                    folder / "frames" / f"{seq:09d}.jpg"
-                )
+                image_path = folder / "frames" / f"{seq:09d}.jpg"
 
                 if not image_path.exists():
                     image_path.write_bytes(jpg)
@@ -557,21 +600,14 @@ class Recorder:
                         cv2.IMREAD_COLOR,
                     )
 
-                    if (
-                        img is None
-                        or img.shape[:2] != (480, 640)
-                    ):
-                        raise RuntimeError(
-                            "Invalid camera frame or dimensions"
-                        )
+                    if img is None or img.shape[:2] != (480, 640):
+                        raise RuntimeError("Invalid camera frame or dimensions")
 
                     writer.write(img)
                     row["video_index"] = len(video_rows)
                     video_rows.append(row)
 
-                    frames_file.write(
-                        json.dumps(row) + "\n"
-                    )
+                    frames_file.write(json.dumps(row) + "\n")
                     frames_file.flush()
 
                 else:
@@ -582,7 +618,8 @@ class Recorder:
                         json.dumps(
                             row,
                             allow_nan=False,
-                        ) + "\n"
+                        )
+                        + "\n"
                     )
                     preds_file.flush()
 
@@ -614,10 +651,7 @@ class Recorder:
             write_json(folder / "report.json", report)
 
             text = "# SEE pilot report\n\n"
-            text += (
-                "Operational pilot measurements; "
-                "NOT an accuracy evaluation.\n\n"
-            )
+            text += "Operational pilot measurements; NOT an accuracy evaluation.\n\n"
             text += (
                 "```json\n"
                 + json.dumps(
@@ -666,20 +700,11 @@ class Recorder:
 
     @staticmethod
     def report(r, frames, predictions, telemetry):
-        good = [
-            p for p in predictions
-            if not p.get("error")
-        ]
-        times = [
-            p["predict_wall_ms"]
-            for p in good
-        ]
+        good = [p for p in predictions if not p.get("error")]
+        times = [p["predict_wall_ms"] for p in good]
 
         duration = max(0, r["end"] - r["start"])
-        detected = sum(
-            bool(p["boxes"])
-            for p in good
-        )
+        detected = sum(bool(p["boxes"]) for p in good)
 
         warnings = []
 
@@ -687,27 +712,19 @@ class Recorder:
             warnings.append(r["error"])
 
         if r["dropped"]:
-            warnings.append(
-                "Recorder queue overflow; records missing"
-            )
+            warnings.append("Recorder queue overflow; records missing")
 
         if r["inflight"]:
-            warnings.append(
-                "Inference did not finish within drain timeout"
-            )
+            warnings.append("Inference did not finish within drain timeout")
 
         if not frames:
             warnings.append("No video frames saved")
 
         if len(frames) < duration * 8:
-            warnings.append(
-                "Video sampling below 8 fps"
-            )
+            warnings.append("Video sampling below 8 fps")
 
         if not good and r["meta"].get("baseline_enabled", True):
-            warnings.append(
-                "No successful baseline predictions"
-            )
+            warnings.append("No successful baseline predictions")
 
         if r["reason"] not in (
             "duration reached",
@@ -716,12 +733,11 @@ class Recorder:
             warnings.append(r["reason"])
 
         if len(good) != len(predictions):
-            warnings.append(
-                "Some predictions failed"
-            )
+            warnings.append("Some predictions failed")
 
         if any(
-            s.get("throttled") not in (
+            s.get("throttled")
+            not in (
                 None,
                 "",
                 "unavailable",
@@ -729,17 +745,10 @@ class Recorder:
             )
             for s in telemetry
         ):
-            warnings.append(
-                "Nonzero throttling flags; "
-                "may include historical events"
-            )
+            warnings.append("Nonzero throttling flags; may include historical events")
 
         def peak(key):
-            values = [
-                s[key]
-                for s in telemetry
-                if key in s
-            ]
+            values = [s[key] for s in telemetry if key in s]
             return max(values) if values else None
 
         return dict(
@@ -753,37 +762,19 @@ class Recorder:
             interval_seconds=duration,
             video_frames=len(frames),
             video_nominal_fps=10,
-            saved_video_fps=(
-                len(frames) / duration
-                if duration else None
-            ),
+            saved_video_fps=(len(frames) / duration if duration else None),
             successful_predictions=len(good),
-            prediction_errors=(
-                len(predictions) - len(good)
-            ),
-            processed_camera_fps=(
-                len(good) / duration
-                if duration else None
-            ),
+            prediction_errors=(len(predictions) - len(good)),
+            processed_camera_fps=(len(good) / duration if duration else None),
             frames_with_person_prediction=detected,
-            person_prediction_frame_fraction=(
-                detected / len(good)
-                if good else None
-            ),
-            predict_wall_ms_median=(
-                statistics.median(times)
-                if times else None
-            ),
+            person_prediction_frame_fraction=(detected / len(good) if good else None),
+            predict_wall_ms_median=(statistics.median(times) if times else None),
             predict_wall_ms_p95=percentile(
                 times,
                 0.95,
             ),
-            sampled_peak_server_rss_mb=peak(
-                "server_rss_mb"
-            ),
-            sampled_peak_system_used_mb=peak(
-                "system_used_mb"
-            ),
+            sampled_peak_server_rss_mb=peak("server_rss_mb"),
+            sampled_peak_system_used_mb=peak("system_used_mb"),
             sampled_max_temp_c=peak("temp_c"),
             queue_drops=r["dropped"],
             unfinished_predictions=r["inflight"],
@@ -804,15 +795,35 @@ class Recorder:
         )
 
 
+def draw_face_caption(image, caption, x, y):
+    # Draw only the label-sized region; Pillow supports Unicode callsigns.
+    from PIL import Image, ImageDraw, ImageFont
+    import numpy as np
+
+    try:
+        font = ImageFont.truetype("DejaVuSans.ttf", 16)
+    except OSError:
+        font = ImageFont.load_default()
+    h, w = image.shape[:2]
+    width = min(w, int(font.getlength(caption)) + 12)
+    height = min(26, h)
+    left = min(max(0, x), w - width)
+    top = min(max(0, y - height if y >= height else y), h - height)
+    patch = Image.new("RGB", (width, height), (32, 46, 34))
+    ImageDraw.Draw(patch).text((5, 2), caption, fill="white", font=font)
+    image[top : top + height, left : left + width] = np.asarray(patch)[:, :, ::-1]
+
+
 def install(g):
     app = g["app"]
     state = g["S"]
     cfg = g["CFG"]
+    from face_memory import install as install_face_memory
+
+    publish_face_frame = install_face_memory(g["app"], state, g["person_tracker"])
     root = Path(g["HERE"])
 
-    recorder = Recorder(
-        root / "data" / "see_pilot"
-    )
+    recorder = Recorder(root / "data" / "see_pilot")
 
     info = dict(
         ready=False,
@@ -827,8 +838,11 @@ def install(g):
     state["det_state"] = "loading baseline..."
     g["frame"].update(seq=0, stamp=0)
 
-    app.add_url_rule("/dataset", "dataset_page",
-                     lambda: send_file(root / "dashboard" / "dataset.html"))
+    app.add_url_rule(
+        "/dataset",
+        "dataset_page",
+        lambda: send_file(root / "dashboard" / "dataset.html"),
+    )
 
     def model_info():
         with info_lock:
@@ -852,6 +866,7 @@ def install(g):
                     ),
                 )
             )
+            cam.set_controls({"FrameRate": 15})
             cam.options["quality"] = 70
             cam.start()
 
@@ -861,6 +876,8 @@ def install(g):
             since = time.monotonic()
 
             while True:
+                if g["imu"].is_calibrating():
+                    time.sleep(0.2)
                 buf = io.BytesIO()
                 cam.capture_file(buf, format="jpeg")
 
@@ -877,10 +894,7 @@ def install(g):
                         stamp=stamp,
                     )
 
-                    if (
-                        not state["detect"]
-                        or not model_info()["ready"]
-                    ):
+                    if not state["detect"] or not model_info()["ready"]:
                         g["out"]["jpg"] = jpg
 
                     g["cond"].notify_all()
@@ -897,9 +911,7 @@ def install(g):
 
         except Exception as error:
             state["cam"] = False
-            recorder.stop(
-                "camera failed: " + str(error)
-            )
+            recorder.stop("camera failed: " + str(error))
             print(
                 "Camera error:",
                 error,
@@ -913,6 +925,8 @@ def install(g):
     def detect_loop():
         try:
             import cv2
+
+            cv2.setNumThreads(1)
             import numpy as np
             from ultralytics import YOLO
 
@@ -955,19 +969,11 @@ def install(g):
                     break
 
                 except Exception as error:
-                    errors.append(
-                        str(path) + ": " + str(error)
-                    )
+                    errors.append(str(path) + ": " + str(error))
 
             if model is None:
-                if any(
-                    p.exists()
-                    for p in candidates
-                ):
-                    raise RuntimeError(
-                        "Local models failed: "
-                        + " | ".join(errors)
-                    )
+                if any(p.exists() for p in candidates):
+                    raise RuntimeError("Local models failed: " + " | ".join(errors))
 
                 path = models / "yolo11n.pt"
 
@@ -991,11 +997,7 @@ def install(g):
 
             hashes = {}
 
-            model_files = (
-                [path]
-                if path.is_file()
-                else sorted(path.rglob("*"))
-            )
+            model_files = [path] if path.is_file() else sorted(path.rglob("*"))
 
             for file in model_files:
                 if file.is_file():
@@ -1008,26 +1010,18 @@ def install(g):
                         ):
                             h.update(chunk)
 
-                    hashes[
-                        str(file.relative_to(root))
-                    ] = h.hexdigest()
+                    hashes[str(file.relative_to(root))] = h.hexdigest()
 
             with info_lock:
                 info.update(
                     ready=True,
                     state="ready",
                     path=str(path.relative_to(root)),
-                    format=(
-                        "NCNN"
-                        if path.is_dir()
-                        else "PyTorch"
-                    ),
+                    format=("NCNN" if path.is_dir() else "PyTorch"),
                     sha256=hashes,
                     python=platform.python_version(),
                     platform=platform.platform(),
-                    ultralytics=importlib.metadata.version(
-                        "ultralytics"
-                    ),
+                    ultralytics=importlib.metadata.version("ultralytics"),
                     opencv=cv2.__version__,
                     fallback_notes=errors,
                     warmup_calls=3,
@@ -1043,10 +1037,7 @@ def install(g):
 
             state.update(
                 detect=False,
-                det_state=(
-                    "baseline error: "
-                    + str(error)[:120]
-                ),
+                det_state=("baseline error: " + str(error)[:120]),
             )
 
             print(
@@ -1062,7 +1053,16 @@ def install(g):
         streak = 0
 
         while True:
+            if g["imu"].is_calibrating():
+                g["person_tracker"].invalidate()
+                state.update(
+                    det_state="paused for IMU calibration", alert=[], det_fps=0
+                )
+                streak = 0
+                time.sleep(0.1)
+                continue
             if not state["detect"]:
+                g["person_tracker"].invalidate()
                 state.update(
                     det_state="ready / off",
                     alert=[],
@@ -1076,33 +1076,21 @@ def install(g):
 
             with g["cond"]:
                 g["cond"].wait_for(
-                    lambda: (
-                        g["frame"]["seq"] != last_seq
-                    ),
+                    lambda: (g["frame"]["seq"] != last_seq),
                     timeout=0.5,
                 )
                 item = dict(g["frame"])
 
-            if (
-                item["jpg"] is None
-                or item["seq"] == last_seq
-            ):
+            if item["jpg"] is None or item["seq"] == last_seq:
                 continue
 
             last_seq = item["seq"]
 
-            if (
-                time.monotonic() - item["stamp"]
-                > 0.5
-            ):
+            if time.monotonic() - item["stamp"] > 0.5:
                 continue
 
-            token = recorder.begin_prediction(
-                item["stamp"]
-            )
-            result = {
-                "error": "prediction not completed"
-            }
+            token = recorder.begin_prediction(item["stamp"])
+            result = {"error": "prediction not completed"}
 
             try:
                 img = cv2.imdecode(
@@ -1126,31 +1114,27 @@ def install(g):
                     verbose=False,
                 )[0]
 
-                wall_ms = (
-                    time.monotonic() - started
-                ) * 1000
+                wall_ms = (time.monotonic() - started) * 1000
 
                 boxes = [
                     dict(
-                        xyxy=[
-                            float(v)
-                            for v in b.xyxy[0].tolist()
-                        ],
-                        confidence=float(
-                            b.conf.item()
-                        ),
+                        xyxy=[float(v) for v in b.xyxy[0].tolist()],
+                        confidence=float(b.conf.item()),
                         class_id=0,
                     )
                     for b in pred.boxes
                 ]
 
+                g["person_tracker"].update(
+                    boxes, item["stamp"], img.shape[1], img.shape[0]
+                )
+
+                face_caption = publish_face_frame(item["jpg"], boxes, item["stamp"])
                 result = dict(
                     boxes=boxes,
                     predict_wall_ms=wall_ms,
                     library_speed_ms=pred.speed,
-                    frame_age_at_result_ms=(
-                        time.monotonic() - item["stamp"]
-                    ) * 1000,
+                    frame_age_at_result_ms=(time.monotonic() - item["stamp"]) * 1000,
                 )
 
                 streak = streak + 1 if boxes else 0
@@ -1159,11 +1143,7 @@ def install(g):
                     see_result_at=item["stamp"],
                     det_state="baseline running",
                     infer_ms=round(wall_ms),
-                    alert=(
-                        ["person"]
-                        if streak >= cfg["confirm"]
-                        else []
-                    ),
+                    alert=(["person"] if streak >= cfg["confirm"] else []),
                 )
 
                 for b in boxes:
@@ -1180,6 +1160,9 @@ def install(g):
                         2,
                     )
 
+                    if face_caption:
+                        draw_face_caption(img, face_caption, x1, y1)
+                        continue
                     cv2.putText(
                         img,
                         f"person {b['confidence']:.0%}",
@@ -1192,12 +1175,10 @@ def install(g):
 
                 with g["cond"]:
                     if state["detect"]:
-                        g["out"]["jpg"] = (
-                            cv2.imencode(
-                                ".jpg",
-                                img,
-                            )[1].tobytes()
-                        )
+                        g["out"]["jpg"] = cv2.imencode(
+                            ".jpg",
+                            img,
+                        )[1].tobytes()
                         g["cond"].notify_all()
 
                 count += 1
@@ -1217,14 +1198,9 @@ def install(g):
                 state.update(
                     detect=False,
                     alert=[],
-                    det_state=(
-                        "baseline error: "
-                        + str(error)[:100]
-                    ),
+                    det_state=("baseline error: " + str(error)[:100]),
                 )
-                recorder.stop(
-                    "baseline prediction error"
-                )
+                recorder.stop("baseline prediction error")
 
             finally:
                 recorder.prediction(
@@ -1247,11 +1223,7 @@ def install(g):
 
     def start():
         with g["control_lock"]:
-            motion = (
-                app.view_functions["motion_status"]()
-                .get_json()
-                .get("run")
-            )
+            motion = app.view_functions["motion_status"]().get_json().get("run")
 
             if motion and motion["state"] == "running":
                 return jsonify(
@@ -1269,21 +1241,14 @@ def install(g):
                     msg="Finish tests/calibration first",
                 ), 409
 
-            if (
-                any(state["applied_drive"])
-                or state["l"]
-                or state["r"]
-            ):
+            if any(state["applied_drive"]) or state["l"] or state["r"]:
                 return jsonify(
                     ok=False,
                     msg="Stop robot first",
                 ), 409
 
             with g["cond"]:
-                camera_age = (
-                    time.monotonic()
-                    - g["frame"]["stamp"]
-                )
+                camera_age = time.monotonic() - g["frame"]["stamp"]
 
             if not state["cam"] or camera_age > 0.5:
                 return jsonify(
@@ -1293,10 +1258,7 @@ def install(g):
 
             baseline = model_info()
 
-            if (
-                state["detect"]
-                and not baseline["ready"]
-            ):
+            if state["detect"] and not baseline["ready"]:
                 return jsonify(
                     ok=False,
                     msg="Wait for baseline loading/warm-up",
@@ -1310,9 +1272,7 @@ def install(g):
                 classes=["person"],
                 nms_iou=0.7,
                 max_det=100,
-                timestamp_kind=(
-                    "host monotonic camera capture completion"
-                ),
+                timestamp_kind=("host monotonic camera capture completion"),
             )
 
             try:
@@ -1337,17 +1297,14 @@ def install(g):
         return jsonify(ok=True)
 
     def download(identity, filename):
-        if (
-            not re.fullmatch(
-                r"[A-Za-z0-9_-]{1,100}",
-                identity,
-            )
-            or filename not in (
-                "report.json",
-                "report.md",
-                "bundle.zip",
-                "raw.avi",
-            )
+        if not re.fullmatch(
+            r"[A-Za-z0-9_-]{1,100}",
+            identity,
+        ) or filename not in (
+            "report.json",
+            "report.md",
+            "bundle.zip",
+            "raw.avi",
         ):
             return jsonify(
                 ok=False,
@@ -1371,9 +1328,7 @@ def install(g):
     app.add_url_rule(
         "/pilot",
         "pilot_page",
-        lambda: send_file(
-            root / "dashboard" / "pilot.html"
-        ),
+        lambda: send_file(root / "dashboard" / "pilot.html"),
     )
     app.add_url_rule(
         "/api/pilot/status",
@@ -1400,17 +1355,23 @@ def install(g):
 
     def export_start():
         try:
-            return jsonify(ok=True, export=recorder.export_all(
-                "yolo_dataset" if request.args.get("purpose") == "yolo_dataset" else None))
+            return jsonify(
+                ok=True,
+                export=recorder.export_all(
+                    "yolo_dataset"
+                    if request.args.get("purpose") == "yolo_dataset"
+                    else None
+                ),
+            )
         except (ValueError, TypeError, OSError) as error:
             return jsonify(ok=False, msg=str(error)), 409
 
     def export_download(identity):
-        if not re.fullmatch(r'[a-f0-9]{32}', identity):
-            return jsonify(ok=False, msg='Unknown archive'), 404
-        path = recorder.root / '_exports' / (identity + '.zip')
+        if not re.fullmatch(r"[a-f0-9]{32}", identity):
+            return jsonify(ok=False, msg="Unknown archive"), 404
+        path = recorder.root / "_exports" / (identity + ".zip")
         if not path.is_file():
-            return jsonify(ok=False, msg='Archive not ready'), 404
+            return jsonify(ok=False, msg="Archive not ready"), 404
         with recorder.lock:
             try:
                 with zipfile.ZipFile(path) as archive:
@@ -1418,11 +1379,19 @@ def install(g):
                 included = {row["id"] for row in manifest["recordings"]}
                 available = {row["id"] for row in recorder.recordings()}
                 if not included.issubset(available):
-                    return jsonify(ok=False, msg="Archive contains removed recordings. Build a new ZIP."), 409
+                    return jsonify(
+                        ok=False,
+                        msg="Archive contains removed recordings. Build a new ZIP.",
+                    ), 409
             except (OSError, ValueError, KeyError, zipfile.BadZipFile):
-                return jsonify(ok=False, msg="Archive cannot be verified. Build a new ZIP."), 409
-            return send_file(path, as_attachment=True,
-                             download_name='see_pilot_all_' + identity[:8] + '.zip')
+                return jsonify(
+                    ok=False, msg="Archive cannot be verified. Build a new ZIP."
+                ), 409
+            return send_file(
+                path,
+                as_attachment=True,
+                download_name="see_pilot_all_" + identity[:8] + ".zip",
+            )
 
     def dataset_delete(identity):
         try:
@@ -1436,14 +1405,25 @@ def install(g):
         except (ValueError, OSError) as error:
             return jsonify(ok=False, msg=str(error)), 409
 
-    app.add_url_rule("/api/dataset/<identity>/delete", "dataset_delete",
-                     dataset_delete, methods=["POST"])
-    app.add_url_rule("/api/dataset/<identity>/restore", "dataset_restore",
-                     dataset_restore, methods=["POST"])
+    app.add_url_rule(
+        "/api/dataset/<identity>/delete",
+        "dataset_delete",
+        dataset_delete,
+        methods=["POST"],
+    )
+    app.add_url_rule(
+        "/api/dataset/<identity>/restore",
+        "dataset_restore",
+        dataset_restore,
+        methods=["POST"],
+    )
 
-    app.add_url_rule('/api/pilot/export-all', 'pilot_export_all', export_start, methods=['POST'])
-    app.add_url_rule('/api/pilot/export-all/<identity>', 'pilot_export_download', export_download)
-
+    app.add_url_rule(
+        "/api/pilot/export-all", "pilot_export_all", export_start, methods=["POST"]
+    )
+    app.add_url_rule(
+        "/api/pilot/export-all/<identity>", "pilot_export_download", export_download
+    )
 
     def detection():
         if recorder.busy():
@@ -1466,11 +1446,7 @@ def install(g):
             ), 409
 
         state["detect"] = on
-        state["det_state"] = (
-            "baseline running"
-            if on
-            else "ready / off"
-        )
+        state["det_state"] = "baseline running" if on else "ready / off"
 
         return jsonify(ok=True)
 
@@ -1498,23 +1474,13 @@ def install(g):
         ):
             with g["control_lock"]:
                 if recorder.busy():
-                    if (
-                        _name != "api_drive"
-                        or any(
-                            float(
-                                request.get_json(
-                                    force=True
-                                ).get(k, 0)
-                            )
-                            for k in ("l", "r")
-                        )
+                    if _name != "api_drive" or any(
+                        float(request.get_json(force=True).get(k, 0))
+                        for k in ("l", "r")
                     ):
                         return jsonify(
                             ok=False,
-                            msg=(
-                                "Pilot recording: stop recording "
-                                "before this action"
-                            ),
+                            msg=("Pilot recording: stop recording before this action"),
                         ), 409
 
                 if _name != "api_test":
@@ -1527,7 +1493,8 @@ def install(g):
                     state.get(
                         "motion_test_pending",
                         0,
-                    ) + 1
+                    )
+                    + 1
                 )
 
             # Legacy tests may block; release motor control lock.
@@ -1551,11 +1518,7 @@ def install(g):
             recorder.stop("server shutdown")
 
         with recorder.lock:
-            thread = (
-                recorder.run["thread"]
-                if recorder.run
-                else None
-            )
+            thread = recorder.run["thread"] if recorder.run else None
 
         if thread:
             thread.join(timeout=15)

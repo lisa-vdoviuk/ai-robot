@@ -1,0 +1,54 @@
+{
+  "session": "2026-12-19 / 01",
+  "protocol": "scout-field-v1",
+  "participants": 1,
+  "blocks": [
+    {
+      "id": "H1",
+      "condition": "quiet",
+      "floor_dbfs": -36,
+      "miss": 2,
+      "single": 1,
+      "repeated": 2
+    },
+    {
+      "id": "H2",
+      "condition": "crowd playback",
+      "floor_dbfs": -34,
+      "miss": 0,
+      "single": 0,
+      "repeated": 5
+    },
+    {
+      "id": "H3",
+      "condition": "crowd playback",
+      "floor_dbfs": -34.1,
+      "miss": 0,
+      "single": 0,
+      "repeated": 5
+    },
+    {
+      "id": "H4",
+      "condition": "quiet",
+      "floor_dbfs": -36.2,
+      "miss": 0,
+      "single": 0,
+      "repeated": 5
+    }
+  ],
+  "scan_seconds": {
+    "S01": 20,
+    "S03": 15,
+    "S04": 12,
+    "S06": 12,
+    "S07": 20,
+    "S09": 16,
+    "S10": 18,
+    "S12": 15
+  },
+  "empty_scene_outcomes": null,
+  "operator_completed_missions": 6,
+  "mission_attempts": 6,
+  "speech_detected": 2,
+  "speech_attempts": 3
+}

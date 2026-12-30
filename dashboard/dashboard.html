@@ -1,873 +1,366 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Rescue Robot</title>
-<style>
-:root{
-  --bg:#12202b;--panel:#1b2e3b;--line:#2f4757;
-  --tx:#e8eef2;--mut:#93a8b6;--go:#3cc6b0;
-  --bad:#ff6b57;--amb:#f5a524;
-}
-*{box-sizing:border-box}
-body{
-  margin:0;background:var(--bg);color:var(--tx);
-  font:15px/1.45 system-ui,sans-serif;
-}
-header{
-  display:flex;gap:20px;align-items:center;
-  padding:0 16px;border-bottom:1px solid var(--line);
-}
-h1{font-size:17px;margin:0 8px 0 0;padding:12px 0}
-nav a{
-  color:var(--mut);text-decoration:none;padding:14px 12px;
-  display:inline-block;border-bottom:3px solid transparent;
-}
-nav a.on{color:var(--tx);border-color:var(--go)}
-#link{margin-left:auto;font-size:13px;color:var(--go)}
-#link.off{color:var(--bad)}
-.page{
-  display:none;grid-template-columns:minmax(0,2fr) minmax(290px,1fr);
-  gap:12px;padding:12px;max-width:1280px;margin:auto;
-}
-.page.on{display:grid}
-@media(max-width:820px){
-  .page.on{grid-template-columns:1fr}
-  header{gap:6px;flex-wrap:wrap}
-}
-section{
-  background:var(--panel);border:1px solid var(--line);
-  border-radius:12px;padding:12px;margin-bottom:12px;
-}
-h2{font-size:14px;margin:0 0 8px;color:var(--mut);font-weight:600}
-.cam{
-  position:relative;aspect-ratio:4/3;background:#000;
-  border-radius:8px;overflow:hidden;
-}
-.cam img{width:100%;height:100%;object-fit:contain;display:block}
-.hud{
-  position:absolute;left:8px;bottom:8px;background:#000a;
-  border-radius:6px;padding:3px 8px;font-size:12px;
-}
-.ban{
-  position:absolute;left:0;right:0;text-align:center;
-  padding:6px;font-weight:700;display:none;color:#fff;
-}
-#alert{top:0;background:var(--bad);font-size:18px}
-#warn{bottom:0;background:var(--amb);color:#201400}
-.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px}
-.pad{
-  display:grid;grid-template-columns:repeat(3,64px);
-  grid-template-rows:repeat(2,64px);gap:6px;
-}
-.pad button{font-size:24px}
-.pad .u{grid-column:2}
-.pad .l{grid-column:1;grid-row:2}
-.pad .d{grid-column:2;grid-row:2}
-.pad .r{grid-column:3;grid-row:2}
-button{
-  background:#244052;color:var(--tx);border:1px solid var(--line);
-  border-radius:10px;padding:10px 12px;font:inherit;
-  cursor:pointer;touch-action:none;user-select:none;
-}
-button:hover{border-color:var(--go)}
-button:focus-visible{outline:2px solid var(--go);outline-offset:2px}
-button.on,.pad button:active{background:var(--go);color:#06241e}
-button:disabled{opacity:.5;cursor:default}
-.stop{
-  background:var(--bad);color:#fff;border:0;
-  font-weight:700;font-size:18px;padding:14px 26px;
-}
-#talk{padding:14px 20px;font-weight:700}
-#talk.on{background:var(--bad);color:#fff}
-.bar{
-  height:10px;background:#0c1720;border-radius:5px;
-  overflow:hidden;margin:2px 0 8px;
-}
-.bar i{display:block;height:100%;background:var(--go);width:0}
-.bar i.near{background:var(--bad)}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px}
-.kv b{text-align:right;font-variant-numeric:tabular-nums}
-.tests{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.log{
-  height:150px;overflow:auto;font:12px/1.5 ui-monospace,monospace;
-  background:#0c1720;border-radius:8px;padding:8px;
-}
-.log .ok{color:var(--go)}
-.log .bad{color:var(--bad)}
-.log .warn{color:var(--amb)}
-small{color:var(--mut)}
-label{display:block}
-</style>
-<link rel="stylesheet" href="/mission.css">
-</head>
-<body>
-<header>
-  <h1>Rescue Robot</h1>
-  <nav>
-    <a href="#operate" data-p="operate">Operate</a>
-    <a href="#tests" data-p="tests">Tests</a>
-    <a href="#dataset" data-p="dataset">YOLO Dataset</a>
-    <a href="#settings" data-p="settings">Settings</a>
-  <a href="/hear" target="_blank" rel="noopener">HEAR pilot</a>
-</nav>
-  <span id="link">connected</span>
-</header>
-
-<div class="page" id="dataset"><section style="grid-column:1/-1"><iframe data-src="/dataset" title="YOLO dataset recorder" style="width:100%;height:1050px;border:0"></iframe></section></div>
-<div class="page" id="operate">
-  <div>
-    <section>
-      <div class="cam">
-        <img id="vidA" alt="Live camera view">
-        <div id="alert" class="ban"></div>
-        <div id="warn" class="ban">Motion blocked by sonar</div>
-        <div class="hud">
-          cam <b data-f="fps">-</b> fps |
-          detector <b data-f="det_fps">-</b> fps,
-          <b data-f="infer_ms">-</b> ms
-        </div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Robot Scout</title>
+    <link rel="stylesheet" href="/console.css" />
+    <link rel="stylesheet" href="/mission.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <button
+        id="menuToggle"
+        aria-label="Open navigation"
+        aria-haspopup="dialog"
+        aria-controls="navigation"
+        aria-expanded="false"
+      >
+        <span aria-hidden="true">☰</span>
+      </button>
+      <div class="brand">
+        <h1>Rescue Robot<span> / SEE &amp; HEAR</span></h1>
+        <small>Operator console</small>
       </div>
+      <span data-f="battery" title="Waveshare UPS HAT E">Battery —</span>
+      <div class="header-state">
+        <span class="status-dot"></span><span id="link" role="status">connecting</span>
+      </div>
+      <button class="stop header-stop">STOP server</button>
+    </header>
+    <dialog id="navigation" aria-labelledby="navigationTitle">
+      <div class="drawer-heading">
+        <h2 id="navigationTitle">Rescue Robot / Console</h2>
+        <button id="closeMenu" aria-label="Close navigation">✕</button>
+      </div>
+      <nav aria-label="Main navigation">
+        <a href="#mission" data-p="mission">Mission</a
+        ><a href="#operate" data-p="operate">Test dashboard</a>
+        <p class="nav-group">RECORDINGS</p>
+        <a href="#dataset" data-p="dataset">YOLO dataset</a
+        ><a href="#hear-recording" data-p="hear-recording">Silero / audio</a
+        ><a href="#see-recording" data-p="see-recording">SEE evaluation</a>
+        <p class="nav-group">SYSTEM</p>
+        <a href="#tests" data-p="tests">Tests &amp; calibration</a
+        ><a href="#settings" data-p="settings">Settings</a
+        ><a href="#events" data-p="events">Event log</a>
+      </nav>
+      <p class="drawer-note">Manual operation · local network<br />Research prototype</p>
+    </dialog>
 
-      <div class="row">
-        <label style="flex:1;min-width:160px">
-          Speed <b data-f="spv">40</b>%
-          <input class="speed" type="range"
-                 min="20" max="100" value="40" style="width:100%">
-        </label>
-        <div>
-          <button id="talk">Hold to talk (T)</button>
-          <div class="bar" title="Microphone level" style="margin-top:6px">
-            <i id="mic"></i>
+    <div class="page" id="dataset">
+      <section style="grid-column: 1/-1">
+        <iframe
+          data-src="/dataset"
+          title="YOLO dataset recorder"
+          style="width: 100%; height: 1050px; border: 0"
+        ></iframe>
+      </section>
+    </div>
+    <div class="page" id="operate">
+      <div class="operator-camera">
+        <section class="camera-panel">
+          <div class="panel-heading">
+            <h2>Live camera</h2>
+            <span class="eyebrow" id="viewLabel"></span>
           </div>
+          <div class="cam">
+            <img id="vidA" alt="Live camera view" />
+            <div id="faceOverlay">
+              <span id="faceProgress" hidden
+                >Face scan
+                <progress max="3" value="0" aria-label="Clear face observations"></progress
+              ></span>
+              <button type="button" id="faceRemember" hidden>＋ Remember</button>
+              <span id="faceToast" role="status" hidden></span>
+            </div>
+            <div id="alert" class="ban"></div>
+            <div id="warn" class="ban">Motion blocked by sonar</div>
+            <div class="hud">
+              cam <b data-f="fps">-</b> fps | detector <b data-f="det_fps">-</b> fps,
+              <b data-f="infer_ms">-</b> ms
+            </div>
+          </div>
+
+          <div class="row control-strip">
+            <label style="flex: 1; min-width: 160px">
+              Speed <b data-f="spv">30</b>%
+              <input class="speed" type="range" min="30" max="100" value="30" style="width: 100%" />
+            </label>
+            <div>
+              <button id="talk">Hold to talk · T</button>
+              <div class="bar" title="Microphone level" style="margin-top: 6px">
+                <i id="mic"></i>
+              </div>
+            </div>
+            <button class="stop">STOP server</button>
+          </div>
+
+          <div class="row drive-strip">
+            <div class="pad">
+              <button class="u" data-k="up">&#9650;</button>
+              <button class="l" data-k="left">&#9664;</button>
+              <button class="d" data-k="down">&#9660;</button>
+              <button class="r" data-k="right">&#9654;</button>
+            </div>
+            <small>
+              Drive with the arrows, arrow keys or WASD. Space stops motion only. Hold T to speak
+              through the robot.
+            </small>
+          </div>
+        </section>
+      </div>
+      <aside class="operator-rail">
+        <section id="missionSummary" class="mission-only">
+          <div class="panel-heading">
+            <h2>Mission events</h2>
+            <button id="clearMission" title="Clear the displayed events and frame">Clear</button>
+          </div>
+          <ol id="missionEvents" aria-label="Recent mission events"></ol>
+          <details id="missionCapture" hidden>
+            <summary>Camera frame at detection</summary>
+            <canvas id="missionFrame"></canvas>
+          </details>
+        </section>
+        <section class="vision-panel">
+          <h2>Detection</h2>
+          <label> <input id="det" type="checkbox" /> Baseline YOLO: person (ON/OFF) </label>
+          <div class="kv"><span>State</span><b data-f="det_state">off</b></div>
+        </section>
+        <section class="sensor-panel">
+          <h2>Obstacle distance</h2>
+
+          <div style="margin-top: 10px">
+            Front sonar <span data-f="front_cm">-</span> cm
+            <div class="bar"><i data-b="front"></i></div>
+            Rear sonar <span data-f="rear_cm">-</span> cm
+            <div class="bar"><i data-b="rear"></i></div>
+          </div>
+          <label>
+            <input class="safety" type="checkbox" checked />
+            Sonar guard · brake ≤ <span data-f="sc">30</span> cm · start &gt;
+            <span data-f="startClear">35</span> cm
+          </label>
+        </section>
+        <section id="facePanel">
+          <h2>Face memory</h2>
+          <label id="faceConsentLabel"
+            ><input id="faceConsent" type="checkbox" /> Participants agree to face matching.</label
+          >
+          <button id="faceBegin" disabled>Enable face memory</button>
+          <div id="faceActions" hidden>
+            <button id="faceConfirm" hidden>Confirm match</button>
+            <button id="faceEnd">Turn off</button>
+            <details>
+              <summary id="faceCount">Saved people</summary>
+              <ul id="faceCards"></ul>
+            </details>
+            <small id="faceScore"></small>
+          </div>
+          <p role="status" id="faceStatus">Enable YOLO and keep the robot still to scan.</p>
+        </section>
+        <dialog id="faceEnroll" aria-labelledby="enrollTitle">
+          <h2 id="enrollTitle">Remember this person</h2>
+          <img id="facePortrait" alt="Captured face with eye, nose and mouth landmarks" />
+          <label
+            >Callsign <input id="faceName" type="text" maxlength="32" autocomplete="off"
+          /></label>
+          <label
+            >First cue
+            <select id="faceCue">
+              <option value="unspecified">Unspecified</option>
+              <option value="camera">Camera</option>
+              <option value="speech">Speech</option>
+              <option value="impact">Possible knock or clap</option>
+            </select></label
+          >
+          <label
+            ><input id="faceSaveConsent" type="checkbox" /> This participant agrees to keep their
+            callsign and face template on this robot until deleted.</label
+          >
+          <p id="enrollState" role="status"></p>
+          <button id="faceRegister" disabled>Save person</button>
+          <button id="faceCancel">Cancel</button>
+        </dialog>
+        <div id="speechHost"></div>
+        <section class="orientation-panel">
+          <h2>Orientation</h2>
+          <div class="kv">
+            <span>Relative angle / elapsed</span><b data-f="imu_yaw">—</b><span>Calibration</span
+            ><b data-f="imu_cal">—</b>
+          </div>
+          <small data-f="imu_error"></small>
+        </section>
+      </aside>
+    </div>
+    <dialog id="mapOverlay" aria-labelledby="mapTitle">
+      <div class="overlay-heading">
+        <h2 id="mapTitle">Route estimate <span class="beta">BETA</span></h2>
+        <button id="closeMap" aria-label="Close map">✕</button>
+      </div>
+      <section>
+        <h2>Mini Map v0 — estimated path</h2>
+        <canvas
+          id="mapCanvas"
+          width="640"
+          height="380"
+          style="width: 100%; display: block; background: #050505; border-radius: 3px"
+        >
+        </canvas>
+        <div class="row">
+          <button id="mapCalibrate" data-imu="calibrate" disabled>
+            Calibrate IMU &amp; zero heading
+          </button>
+          <button id="mapReset">Reset map</button>
+          <a href="/api/map/export" style="color: var(--acc)">Export JSON</a>
+          <span id="mapPose">Waiting for data…</span>
         </div>
-        <button class="stop">STOP</button>
+        <p id="mapImuStatus" role="status">
+          Keep the robot still for 6–12 seconds during calibration.
+        </p>
+        <p id="mapMessage">After calibration, select Reset map to start a new path.</p>
+        <small>
+          Estimated distance scales with motor power. Turns use the IMU. Slip and low speeds reduce
+          accuracy. Green: forward; orange: reverse. Distance is approximate; reverse motion is less
+          accurate. X: initial forward direction; Y: left. The path resets when the server restarts.
+        </small>
+      </section>
+    </dialog>
+    <button id="openMap" class="map-launch" aria-haspopup="dialog" aria-controls="mapOverlay">
+      ⌖ <span>Map</span>
+    </button>
+    <div class="page" id="see-recording">
+      <section class="recording-panel">
+        <iframe
+          data-src="/pilot"
+          title="SEE pilot recorder"
+          style="width: 100%; height: 670px; border: 0"
+        ></iframe>
+      </section>
+    </div>
+    <div class="page" id="hear-recording">
+      <section class="recording-panel">
+        <iframe data-src="/hear" title="Silero audio recordings"></iframe>
+      </section>
+    </div>
+    <div class="page" id="events">
+      <section>
+        <h2>Event log</h2>
+        <div class="log" id="elog"></div>
+      </section>
+    </div>
+    <div class="page" id="tests">
+      <div>
+        <section>
+          <h2>System telemetry</h2>
+          <div class="kv">
+            <span>CPU temperature</span><b data-f="temp">-</b> <span>UPS battery</span
+            ><b data-f="battery_detail">—</b><span>CPU utilization</span><b data-f="cpu">-</b>
+            <span>Memory</span><b data-f="mem">-</b> <span>Power</span><b data-f="thr">-</b>
+            <span>Motors L / R</span><b data-f="drv">0 / 0</b> <span>Voice</span
+            ><b data-f="voice">idle</b>
+          </div>
+        </section>
+        <section>
+          <h2>MPU6050 — IMU</h2>
+          <div class="kv">
+            <span>State</span><b data-f="imu_state">starting</b> <span>I2C bus / address</span
+            ><b data-f="imu_address">-</b> <span>Acceleration X / Y / Z (g)</span
+            ><b data-f="imu_accel">-</b> <span>Gyro X / Y / Z (°/s)</span
+            ><b data-f="imu_gyro">-</b> <span>Acceleration magnitude (g)</span
+            ><b data-f="imu_norm">-</b> <span>IMU temperature</span><b data-f="imu_temp">-</b>
+            <span>Sample age</span><b data-f="imu_age">-</b>
+          </div>
+          <small data-f="imu_error"></small>
+          <small style="display: block">
+            Sensor axes. Raw gyro above; corrected gyro below. Acceleration includes gravity.
+          </small>
+        </section>
+        <section>
+          <div class="cam">
+            <img id="vidB" alt="Live camera view" />
+          </div>
+        </section>
+        <section>
+          <h2>Manual drive</h2>
+          <div class="row" style="margin: 0">
+            <div class="pad">
+              <button class="u" data-k="up">&#9650;</button>
+              <button class="l" data-k="left">&#9664;</button>
+              <button class="d" data-k="down">&#9660;</button>
+              <button class="r" data-k="right">&#9654;</button>
+            </div>
+            <button class="stop">STOP server</button>
+          </div>
+        </section>
       </div>
 
-      <div class="row">
-        <div class="pad">
-          <button class="u" data-k="up">&#9650;</button>
-          <button class="l" data-k="left">&#9664;</button>
-          <button class="d" data-k="down">&#9660;</button>
-          <button class="r" data-k="right">&#9654;</button>
-        </div>
+      <div>
+        <section>
+          <h2>IMU calibration</h2>
+          <div class="row">
+            <button data-imu="calibrate">Calibrate gyro (6–12 s)</button>
+            <button data-imu="zero">Zero angle</button>
+          </div>
+          <div class="kv">
+            <span>Calibration</span><b data-f="imu_cal">needed</b> <span>Bias X / Y / Z (°/s)</span
+            ><b data-f="imu_bias">-</b> <span>Corrected gyro (°/s)</span
+            ><b data-f="imu_corrected">-</b> <span>Gyro standard deviation (°/s)</span
+            ><b data-f="imu_std">-</b> <span>Samples / calibration temperature</span
+            ><b data-f="imu_cal_info">-</b> <span>Relative angle / elapsed time</span
+            ><b data-f="imu_yaw">-</b>
+          </div>
+          <small data-f="imu_cal_error"></small>
+          <small style="display: block">
+            Fix board flat, components up. Keep still for calibration. Relative Z rotation on a
+            level floor; drifts over time. Recalibrate after server restart.
+          </small>
+        </section>
+
+        <section>
+          <h2>Motion calibration</h2>
+          <iframe
+            data-src="/motion"
+            title="Motion calibration"
+            style="width: 100%; height: 760px; border: 0"
+          ></iframe>
+        </section>
+
+        <section>
+          <h2>Module tests</h2>
+          <div class="tests">
+            <button data-t="sonar">Sonars</button>
+            <button data-t="camera">Camera</button>
+            <button data-t="speaker">Speaker</button>
+            <button data-t="mic">Microphone (2 s)</button>
+            <button data-t="echo">Echo: record and play back</button>
+            <button data-t="motors">Motors (lift the wheels)</button>
+            <button data-t="imu">MPU6050 (keep still)</button>
+          </div>
+          <div class="log" id="tlog" style="margin-top: 10px"></div>
+        </section>
         <small>
-          Drive with the arrows, arrow keys or WASD.
-          Space stops. Hold T to speak through the robot.
+          The sonar guard and the 0.4 s lost-connection stop run on the robot, independent of this
+          page.
         </small>
       </div>
-    </section>
-
-    <section>
-      <iframe data-src="/pilot" title="SEE pilot recorder" style="width:100%;height:670px;border:0"></iframe>
-    </section>
-
-    <section>
-      <h2>Mini Map v0 — estimated path</h2>
-      <canvas id="mapCanvas" width="640" height="380"
-              style="width:100%;display:block;background:#0c1720;border-radius:8px">
-      </canvas>
-      <div class="row">
-        <button id="mapReset">Reset map</button>
-        <a href="/api/map/export" style="color:var(--go)">Export JSON</a>
-        <span id="mapPose">Waiting for data…</span>
-      </div>
-      <p id="mapMessage">Calibrate gyro → Reset map → arrow keys.</p>
-      <small>
-        40% power, trim L/R = 1.0.
-        Individual arrow keys: forward, reverse, turn in place.
-        Green: forward; orange: reverse.
-        Distance is approximate; reverse motion is less accurate.
-        X: initial forward direction; Y: left.
-        The path resets when the server restarts.
-      </small>
-    </section>
-  </div>
-
-  <div>
-    <section>
-      <h2>Detection</h2>
-      <label>
-        <input id="det" type="checkbox"> Baseline YOLO: person (ON/OFF)
-      </label>
-      <div class="kv">
-        <span>State</span><b data-f="det_state">off</b>
-      </div>
-    </section>
-
-    <section>
-      <h2>Robot</h2>
-      <div class="kv">
-        <span>CPU temperature</span><b data-f="temp">-</b>
-        <span>CPU load</span><b data-f="cpu">-</b>
-        <span>Memory</span><b data-f="mem">-</b>
-        <span>Power</span><b data-f="thr">-</b>
-        <span>Motors L / R</span><b data-f="drv">0 / 0</b>
-        <span>Voice</span><b data-f="voice">idle</b>
-      </div>
-      <div style="margin-top:10px">
-        Front sonar <span data-f="front_cm">-</span> cm
-        <div class="bar"><i data-b="front"></i></div>
-        Rear sonar <span data-f="rear_cm">-</span> cm
-        <div class="bar"><i data-b="rear"></i></div>
-      </div>
-      <label>
-        <input class="safety" type="checkbox" checked>
-        Sonar protection: block movement towards obstacles within
-        ≤ <span data-f="sc">20</span> cm
-      </label>
-    </section>
-
-    <section>
-      <h2>MPU6050 — IMU</h2>
-      <div class="kv">
-        <span>State</span><b data-f="imu_state">starting</b>
-        <span>I2C bus / address</span><b data-f="imu_address">-</b>
-        <span>Acceleration X / Y / Z (g)</span><b data-f="imu_accel">-</b>
-        <span>Gyro X / Y / Z (°/s)</span><b data-f="imu_gyro">-</b>
-        <span>Acceleration magnitude (g)</span><b data-f="imu_norm">-</b>
-        <span>IMU temperature</span><b data-f="imu_temp">-</b>
-        <span>Sample age</span><b data-f="imu_age">-</b>
-      </div>
-      <small data-f="imu_error"></small>
-      <small style="display:block">
-        Sensor axes. Raw gyro above; corrected gyro below.
-        Acceleration includes gravity.
-      </small>
-    </section>
-
-    <section>
-      <h2>IMU calibration</h2>
-      <div class="row">
-        <button data-imu="calibrate">Calibrate gyro (6 s)</button>
-        <button data-imu="zero">Zero angle</button>
-      </div>
-      <div class="kv">
-        <span>Calibration</span><b data-f="imu_cal">needed</b>
-        <span>Bias X / Y / Z (°/s)</span><b data-f="imu_bias">-</b>
-        <span>Corrected gyro (°/s)</span><b data-f="imu_corrected">-</b>
-        <span>Gyro standard deviation (°/s)</span><b data-f="imu_std">-</b>
-        <span>Samples / calibration temperature</span><b data-f="imu_cal_info">-</b>
-        <span>Relative angle / elapsed time</span><b data-f="imu_yaw">-</b>
-      </div>
-      <small data-f="imu_cal_error"></small>
-      <small style="display:block">
-        Fix board flat, components up. Keep still for calibration.
-        Relative Z rotation on a level floor; drifts over time.
-        Recalibrate after server restart.
-      </small>
-    </section>
-
-    <section>
-      <h2>Events</h2>
-      <div class="log" id="elog"></div>
-    </section>
-  </div>
-</div>
-
-<div class="page" id="tests">
-  <div>
-    <section>
-      <div class="cam">
-        <img id="vidB" alt="Live camera view">
-      </div>
-    </section>
-    <section>
-      <h2>Manual drive</h2>
-      <div class="row" style="margin:0">
-        <div class="pad">
-          <button class="u" data-k="up">&#9650;</button>
-          <button class="l" data-k="left">&#9664;</button>
-          <button class="d" data-k="down">&#9660;</button>
-          <button class="r" data-k="right">&#9654;</button>
-        </div>
-        <button class="stop">STOP</button>
-      </div>
-    </section>
-  </div>
-
-  <div>
-    <section>
-      <h2>IMU calibration</h2>
-      <div class="row">
-        <button data-imu="calibrate">Calibrate gyro (6 s)</button>
-        <button data-imu="zero">Zero angle</button>
-      </div>
-      <div class="kv">
-        <span>Calibration</span><b data-f="imu_cal">needed</b>
-        <span>Bias X / Y / Z (°/s)</span><b data-f="imu_bias">-</b>
-        <span>Corrected gyro (°/s)</span><b data-f="imu_corrected">-</b>
-        <span>Gyro standard deviation (°/s)</span><b data-f="imu_std">-</b>
-        <span>Samples / calibration temperature</span><b data-f="imu_cal_info">-</b>
-        <span>Relative angle / elapsed time</span><b data-f="imu_yaw">-</b>
-      </div>
-      <small data-f="imu_cal_error"></small>
-      <small style="display:block">
-        Fix board flat, components up. Keep still for calibration.
-        Relative Z rotation on a level floor; drifts over time.
-        Recalibrate after server restart.
-      </small>
-    </section>
-
-    <section>
-      <h2>Motion calibration</h2>
-      <iframe data-src="/motion" title="Motion calibration"
-              style="width:100%;height:760px;border:0"></iframe>
-    </section>
-
-    <section>
-      <h2>Module tests</h2>
-      <div class="tests">
-        <button data-t="sonar">Sonars</button>
-        <button data-t="camera">Camera</button>
-        <button data-t="speaker">Speaker</button>
-        <button data-t="mic">Microphone (2 s)</button>
-        <button data-t="echo">Echo: record and play back</button>
-        <button data-t="motors">Motors (lift the wheels)</button>
-        <button data-t="imu">MPU6050 (keep still)</button>
-      </div>
-      <div class="log" id="tlog" style="margin-top:10px"></div>
-    </section>
-    <small>
-      The sonar guard and the 0.4 s lost-connection stop
-      run on the robot, independent of this page.
-    </small>
-  </div>
-</div>
-
-<div class="page" id="settings"
-     style="grid-template-columns:minmax(0,680px)">
-  <section>
-    <h2>Calibration</h2>
-    <div id="sform"></div>
-    <div class="row">
-      <button id="reset">Reset to defaults</button>
-      <small id="saved">Changes save automatically.</small>
     </div>
-  </section>
-</div>
 
-<script src="/talk.js"></script>
-<script>
-const $ = s => document.querySelector(s);
-const $$ = s => document.querySelectorAll(s);
+    <div class="page" id="settings" style="grid-template-columns: minmax(0, 680px)">
+      <section>
+        <h2>Calibration</h2>
+        <div id="sform"></div>
+        <div class="row">
+          <button id="reset">Reset to defaults</button>
+          <small id="saved">Changes save automatically.</small>
+        </div>
+      </section>
+    </div>
 
-const post = (u, b) => fetch(u, {
-  signal:AbortSignal.timeout(2500),
-  method: 'POST',
-  headers: {'Content-Type': 'application/json'},
-  body: JSON.stringify(b || {})
-}).then(r => r.json());
-
-const log = (el, text, className) => {
-  const e = document.createElement('div');
-  e.className = className || '';
-  e.textContent = new Date().toLocaleTimeString() + '  ' + text;
-  $(el).prepend(e);
-  while ($(el).children.length > 100) $(el).lastChild.remove();
-};
-
-/* Navigation */
-function nav() {
-  const page = (location.hash || '#operate').slice(1);
-  if (document.hidden) { ['vidA','vidB'].forEach(id=>$('#'+id).removeAttribute('src')); return; }
-  $$('.page').forEach(x => x.classList.toggle('on', x.id === page));
-  $$('nav a').forEach(a => a.classList.toggle('on', a.dataset.p === page));
-  for (const [id, active] of [['vidA', page === 'operate'], ['vidB', page === 'tests']]) {
-    const img = $('#'+id);
-    if (active) { if (!img.getAttribute('src')) img.src='/video'; }
-    else img.removeAttribute('src');
-  }
-  $$('iframe[data-src]').forEach(f => {
-    const active=f.closest('.page').id===page;
-    if(active && !f.getAttribute('src')) f.src=f.dataset.src;
-    if(!active) f.removeAttribute('src');
-  });
-}
-addEventListener('hashchange', nav);
-nav();
-
-/* Driving */
-const keys = new Set();
-const map = {
-  ArrowUp:'up', w:'up',
-  ArrowDown:'down', s:'down',
-  ArrowLeft:'left', a:'left',
-  ArrowRight:'right', d:'right'
-};
-let speed = .4;
-let last = '0,0';
-
-const kk = e => map[e.key.length > 1 ? e.key : e.key.toLowerCase()];
-
-function vec() {
-  const y = keys.has('up') - keys.has('down');
-  const x = keys.has('right') - keys.has('left');
-  const l = y + x, r = y - x;
-  const m = Math.max(1, Math.abs(l), Math.abs(r));
-  return [l / m * speed, r / m * speed];
-}
-const mark = () => {
-  $$('.pad button').forEach(b => {
-    b.classList.toggle('on', keys.has(b.dataset.k));
-  });
-};
-const halt = () => {
-  keys.clear();
-  mark();
-  post('/api/stop').catch(() => {});
-};
-
-addEventListener('keydown', e => {
-  if (e.target.matches('input, textarea, select') || e.target.isContentEditable) return;
-  if (e.code === 'Space') {
-    e.preventDefault();
-    halt();
-    return;
-  }
-  if (e.key.toLowerCase() === 't' && !e.repeat) {
-    talk(true);
-    return;
-  }
-  if (e.target.matches('input, textarea, select') || e.target.isContentEditable) return;
-  const k = kk(e);
-  if (k) {
-    e.preventDefault();
-    keys.add(k);
-    mark();
-  }
-});
-addEventListener('keyup', e => {
-  if (e.key.toLowerCase() === 't') {
-    talk(false);
-    return;
-  }
-  const k = kk(e);
-  if (k) {
-    keys.delete(k);
-    mark();
-  }
-});
-addEventListener('hashchange', () => {halt();talk(false);});
-for (const id of ['vidA','vidB']) {
-  $('#'+id).addEventListener('error', () => {
-    $('#'+id).removeAttribute('src');
-    setTimeout(nav, 3000);
-  });
-}
-addEventListener('blur', () => {
-  halt();
-  talk(false);
-});
-document.addEventListener('visibilitychange', () => {
-  nav();
-  if (document.hidden) {
-    halt();
-    talk(false);
-  }
-});
-
-$$('.pad button').forEach(b => {
-  b.addEventListener('pointerdown', () => {
-    keys.add(b.dataset.k);
-    mark();
-  });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach(event => {
-    b.addEventListener(event, () => {
-      keys.delete(b.dataset.k);
-      mark();
-    });
-  });
-});
-
-let drivePending = false;
-setInterval(() => {
-  if (drivePending) return;
-  const [l, r] = vec();
-  const value = l + ',' + r;
-  if (l || r || value !== last) {
-    drivePending=true;
-    post('/api/drive', {l, r}).catch(() => {keys.clear();mark();})
-      .finally(() => {drivePending=false;});
-    last = value;
-  }
-}, 100);
-
-$$('.stop').forEach(b => b.onclick = halt);
-$$('.speed').forEach(slider => {
-  slider.oninput = e => {
-    speed = e.target.value / 100;
-    $$('.speed').forEach(x => x.value = e.target.value);
-    $$('[data-f=spv]').forEach(x => x.textContent = e.target.value);
-  };
-});
-$$('.safety').forEach(c => {
-  c.onchange = e => post('/api/safety', {on:e.target.checked});
-});
-$('#det').onchange = async e => {
-  const r = await post('/api/detect', {on:e.target.checked});
-  if (!r.ok) log('#elog', r.msg, 'bad');
-  poll();
-};
-
-/* Module tests */
-$$('[data-t]').forEach(b => {
-  b.onclick = async () => {
-    log('#tlog', 'Test: ' + b.textContent + ' ...');
-    b.disabled = true;
-    try {
-      const r = await post('/api/test/' + b.dataset.t);
-      log('#tlog', r.msg, r.ok ? 'ok' : 'bad');
-    } catch (e) {
-      log('#tlog', 'no connection to the robot', 'bad');
-    }
-    b.disabled = false;
-  };
-});
-
-/* IMU */
-let imuBusy = false;
-$$('[data-imu]').forEach(b => {
-  b.onclick = async () => {
-    if (imuBusy) return;
-    imuBusy = true;
-    keys.clear();
-    mark();
-    try {
-      const r = await post('/api/imu/' + b.dataset.imu);
-      log('#elog', r.msg, r.ok ? 'ok' : 'bad');
-      log('#tlog', r.msg, r.ok ? 'ok' : 'bad');
-    } catch (e) {
-      log('#elog', 'IMU: no connection', 'bad');
-    } finally {
-      imuBusy = false;
-      poll();
-    }
-  };
-});
-
-function renderCalibration(m) {
-  m = m || {};
-  const running = m.calibration === 'running';
-  if (running) {
-    keys.clear();
-    mark();
-  }
-  const vector = v => Array.isArray(v)
-    ? v.map(x => Number(x).toFixed(4)).join(' / ') : '-';
-
-  const fields = {
-    imu_cal:(m.calibration || 'unavailable') +
-      (running ? ' ' + m.progress + '%' : ''),
-    imu_bias:vector(m.bias_dps),
-    imu_corrected:m.valid ? vector(m.corrected_dps) : '-',
-    imu_std:vector(m.gyro_std_dps),
-    imu_cal_info:(m.sample_count || 0) + ' / ' +
-      (m.calibration_temp_c == null ? '-' : m.calibration_temp_c.toFixed(1) + ' °C'),
-    imu_yaw:m.valid && m.yaw_valid
-      ? m.yaw_deg.toFixed(2) + '° / ' + m.yaw_elapsed_s + ' s' : '-',
-    imu_cal_error:m.calibration_error || ''
-  };
-  for (const k in fields) {
-    $$('[data-f=' + k + ']').forEach(e => e.textContent = fields[k]);
-  }
-  $$('[data-imu]').forEach(b => {
-    b.disabled = imuBusy || running || !m.valid ||
-      (b.dataset.imu === 'zero' && !m.bias_dps);
-  });
-}
-
-function renderImu(m) {
-  renderCalibration(m);
-  m = m || {};
-  const valid = !!m.valid;
-  const vector = v => valid && Array.isArray(v)
-    ? v.map(x => Number(x).toFixed(3)).join(' / ') : '-';
-
-  const fields = {
-    imu_state:m.status || 'unavailable',
-    imu_address:m.address ? m.bus + ' / ' + m.address : '-',
-    imu_accel:vector(m.accel_g),
-    imu_gyro:vector(m.gyro_dps),
-    imu_norm:valid ? Number(m.accel_norm_g).toFixed(3) : '-',
-    imu_temp:valid ? Number(m.temp_c).toFixed(1) + ' °C' : '-',
-    imu_age:m.age_ms == null ? '-' : m.age_ms + ' ms',
-    imu_error:m.error || ''
-  };
-  for (const k in fields) {
-    $$('[data-f=' + k + ']').forEach(e => e.textContent = fields[k]);
-  }
-}
-
-/* Live status */
-let prevAlert = '';
-let prevBlocked = '';
-let prevErr = '';
-
-let statusPolling = false;
-async function poll() {
-  if (statusPolling || document.hidden) return;
-  statusPolling = true;
-  try {
-    const response = await fetch('/api/status', {signal:AbortSignal.timeout(2500), cache:'no-store'});
-    if (!response.ok) throw Error('HTTP '+response.status);
-    const s = await response.json();
-    renderImu(s.imu);
-    $('#link').textContent = 'connected';
-    $('#link').className = '';
-
-    const fields = {
-      fps:s.cam ? s.fps : 'off',
-      det_fps:s.detect ? s.det_fps : '-',
-      infer_ms:s.detect ? s.infer_ms : '-',
-      det_state:s.det_state,
-      temp:s.temp ? s.temp + ' °C' : '-',
-      cpu:s.cpu + ' %',
-      mem:s.mem + ' %',
-      thr:s.throttled === '0x0' ? 'OK' : (s.throttled || '-'),
-      drv:s.testing ? 'test running' : s.applied_drive.map(v => v.toFixed(1)).join(' / '),
-      voice:s.talking ? 'transmitting' : 'idle',
-      front_cm:s.front_cm ?? '-',
-      rear_cm:s.rear_cm ?? '-',
-      sc:s.stop_cm
-    };
-    for (const k in fields) {
-      $$('[data-f=' + k + ']').forEach(e => e.textContent = fields[k]);
-    }
-
-    [['front', s.front_cm], ['rear', s.rear_cm]].forEach(([side, distance]) => {
-      const bar = $('[data-b="' + side + '"]');
-      bar.style.width = Math.min(distance || 0, 100) + '%';
-      bar.className = distance != null && distance <= s.stop_cm ? 'near' : '';
-    });
-
-    $('#warn').style.display = s.blocked ? 'block' : 'none';
-    const blockedKey = s.blocked ? (s.blocked_by || []).join(',') : '';
-    const blockedText = blockedKey === 'front'
-      ? 'Front obstacle: movement towards it blocked'
-      : blockedKey === 'rear'
-        ? 'Rear obstacle: movement towards it blocked'
-        : 'Front and rear obstacles: movement blocked';
-    $('#warn').textContent = blockedText;
-
-    const alertText = s.alert.join(' + ');
-    $('#alert').style.display = alertText ? 'block' : 'none';
-    $('#alert').textContent = alertText.toUpperCase() + ' DETECTED';
-
-    if (alertText !== prevAlert) {
-      if (alertText) log('#elog', 'Detected: ' + alertText, 'warn');
-      prevAlert = alertText;
-    }
-    if (s.talk_err && s.talk_err !== prevErr) {
-      log('#elog', 'Speaker error: ' + s.talk_err, 'bad');
-      prevErr = s.talk_err;
-    }
-    if (blockedKey && blockedKey !== prevBlocked) {
-      log('#elog', blockedText, 'warn');
-    }
-    prevBlocked = blockedKey;
-    $('#det').checked = s.detect;
-    $$('.safety').forEach(c => c.checked = s.safety);
-  } catch (e) {
-    $('#link').textContent = 'no connection';
-    $('#link').className = 'off';
-    renderImu({
-      status:'connection lost',
-      error:'No current server data'
-    });
-    keys.clear(); mark();
-  } finally { statusPolling = false; }
-}
-setInterval(poll, 500);
-poll();
-
-/* Settings */
-const SPEC = [
-  ['stop_cm','Sonar stop distance (cm)',5,100,1,
-   'Front blocks forward, rear blocks reverse. Pivot turns check both sensors.'],
-  ['watchdog','Lost-connection stop (s)',0.2,2,0.1,
-   'Motors stop if no command arrives for this long.'],
-  ['max_speed','Maximum motor speed',0.2,1,0.05,
-   'Caps the motor power for all driving.'],
-  ['trim_l','Left motor trim',0.5,1.5,0.01,
-   'Tune left and right trim until the robot drives straight.'],
-  ['trim_r','Right motor trim',0.5,1.5,0.01,''],
-  ['det_conf','Detection confidence',0.1,0.9,0.05,
-   'Lower finds more people but gives more false alarms.'],
-  ['confirm','Frames to confirm a detection',1,10,1,
-   'Consecutive frames needed before an alert is raised.'],
-  ['imgsz','Detector input size (px)',160,640,32,
-   'Smaller is faster, larger sees small or distant objects better.'],
-  ['talk_gain','Talk volume gain',0.5,4,0.1,
-   'Amplifies your voice before it plays on the robot.'],
-  ['swap','Swap left and right motors',null,null,null,
-   'Use if steering is mirrored.'],
-  ['flip_camera','Rotate camera 180 degrees',null,null,null,
-   'Applies after restarting the server.']
-];
-
-async function loadSettings() {
-  const {cfg, defaults} = await (await fetch('/api/settings')).json();
-  gain = +cfg.talk_gain || 1;
-  $('#sform').innerHTML = '';
-
-  SPEC.forEach(([key, label, min, max, step, help]) => {
-    const row = document.createElement('label');
-    row.style.margin = '14px 0';
-    row.innerHTML = min === null
-      ? `<input type="checkbox" ${cfg[key] ? 'checked' : ''}>
-         ${label}<br><small>${help}</small>`
-      : `${label}: <b>${cfg[key]}</b>
-         <small>(default ${defaults[key]})</small>
-         <input type="range" min="${min}" max="${max}"
-                step="${step}" value="${cfg[key]}" style="width:100%">
-         <small>${help}</small>`;
-
-    const input = row.querySelector('input');
-    if (key === 'imgsz') { input.value = 320; input.disabled = true; row.querySelector('b').textContent = '320 (baseline fixed)'; }
-    input.oninput = () => {
-      if (min !== null) row.querySelector('b').textContent = input.value;
-    };
-    input.onchange = async () => {
-      const result = await post('/api/settings', {
-        [key]:min === null ? input.checked : +input.value
-      });
-      gain = +result.cfg.talk_gain || 1;
-      $('#saved').textContent = 'Saved ' + new Date().toLocaleTimeString();
-    };
-    $('#sform').append(row);
-  });
-}
-$('#reset').onclick = async () => {
-  await post('/api/settings', {reset:true});
-  loadSettings();
-};
-loadSettings();
-
-/* Mini Map: drawing never sends motor commands. */
-let mapPolling = false;
-
-function drawMap(m) {
-  const canvas = $('#mapCanvas');
-  const ctx = canvas.getContext('2d');
-  const w = canvas.width, h = canvas.height, pad = 38;
-  const pts = m.points.length ? m.points : [[0, 0, 'start']];
-  let xmin = -50, xmax = 50, ymin = -50, ymax = 50;
-
-  pts.forEach(p => {
-    xmin = Math.min(xmin, p[0]);
-    xmax = Math.max(xmax, p[0]);
-    ymin = Math.min(ymin, p[1]);
-    ymax = Math.max(ymax, p[1]);
-  });
-
-  const scale = Math.min(
-    (w - pad * 2) / (xmax - xmin),
-    (h - pad * 2) / (ymax - ymin)
-  );
-  const X = x => w / 2 + (x - (xmin + xmax) / 2) * scale;
-  const Y = y => h / 2 - (y - (ymin + ymax) / 2) * scale;
-
-  ctx.clearRect(0, 0, w, h);
-
-  const grid = Math.pow(10, Math.floor(Math.log10(55 / scale)));
-  const step = grid * (grid * scale < 25 ? 5 : 1);
-  ctx.strokeStyle = '#213744';
-  ctx.lineWidth = 1;
-
-  for (let x = Math.ceil(xmin / step) * step; x <= xmax; x += step) {
-    ctx.beginPath();
-    ctx.moveTo(X(x), pad);
-    ctx.lineTo(X(x), h - pad);
-    ctx.stroke();
-  }
-  for (let y = Math.ceil(ymin / step) * step; y <= ymax; y += step) {
-    ctx.beginPath();
-    ctx.moveTo(pad, Y(y));
-    ctx.lineTo(w - pad, Y(y));
-    ctx.stroke();
-  }
-
-  ctx.lineWidth = 2.5;
-  for (let i = 1; i < pts.length; i++) {
-    ctx.strokeStyle = pts[i][2] === 'reverse' ? '#f5a524' : '#3cc6b0';
-    ctx.beginPath();
-    ctx.moveTo(X(pts[i-1][0]), Y(pts[i-1][1]));
-    ctx.lineTo(X(pts[i][0]), Y(pts[i][1]));
-    ctx.stroke();
-  }
-
-  ctx.fillStyle = '#e8eef2';
-  ctx.font = '13px system-ui';
-  ctx.fillText('0', X(0) + 7, Y(0) - 7);
-  ctx.fillRect(X(0) - 3, Y(0) - 3, 6, 6);
-  ctx.fillText('Grid: ' + step.toFixed(0) + ' cm · X → · Y ↑', 12, h - 10);
-
-  ctx.save();
-  ctx.translate(X(m.x_cm), Y(m.y_cm));
-  ctx.rotate(-m.heading_deg * Math.PI / 180);
-  ctx.fillStyle = m.valid ? '#58c7ff' : '#ff6b57';
-  ctx.beginPath();
-  ctx.moveTo(13, 0);
-  ctx.lineTo(-9, -8);
-  ctx.lineTo(-5, 0);
-  ctx.lineTo(-9, 8);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  $('#mapPose').textContent =
-    `X ${m.x_cm.toFixed(1)} cm · Y ${m.y_cm.toFixed(1)} cm · ` +
-    `angle ${m.heading_deg.toFixed(1)}° · path ${m.distance_cm.toFixed(1)} cm`;
-
-  $('#mapMessage').textContent = m.reason;
-  $('#mapMessage').style.color = m.valid ? 'var(--go)' : 'var(--amb)';
-}
-
-async function pollMap() {
-  if (mapPolling || document.hidden || !$('#operate').classList.contains('on')) return;
-  mapPolling = true;
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 2000);
-
-  try {
-    const response = await fetch('/api/map/status', {
-      cache:'no-store',
-      signal:controller.signal
-    });
-    if (!response.ok) throw Error('HTTP ' + response.status);
-    drawMap(await response.json());
-  } catch (error) {
-    $('#mapMessage').textContent =
-      'No fresh map data. Showing the last received path.';
-    $('#mapMessage').style.color = 'var(--bad)';
-  } finally {
-    clearTimeout(timeout);
-    mapPolling = false;
-  }
-}
-
-$('#mapReset').onclick = async () => {
-  keys.clear();
-  mark();
-  $('#mapReset').disabled = true;
-  try {
-    await post('/api/stop');
-    const result = await post('/api/map/reset');
-    if (!result.ok) throw Error(result.msg);
-    await pollMap();
-  } catch (error) {
-    $('#mapMessage').textContent = error.message;
-  } finally {
-    $('#mapReset').disabled = false;
-  }
-};
-
-setInterval(pollMap, 1000);
-pollMap();
-</script>
-<script src="/monitor.js"></script>
-</body>
+    <script src="/talk.js"></script>
+    <script src="/console.js"></script>
+    <script src="/monitor.js"></script>
+    <script src="/tracking.js"></script>
+    <script src="/face-memory.js"></script>
+  </body>
 </html>

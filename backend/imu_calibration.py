@@ -1,4 +1,5 @@
 """Stationary gyro bias calibration and short-term, level-floor relative yaw."""
+
 import statistics
 import time
 from imu import MPU6050 as BaseMPU6050
@@ -56,7 +57,7 @@ class MPU6050(BaseMPU6050):
                 yaw_deg=None,
                 yaw_valid=False,
             )
-            return True, "Keep robot still and level for 6 seconds"
+            return True, "Keep robot still and level for 6–12 seconds"
 
     def fail_calibration(self, message):
         # Caller holds self.lock.
@@ -78,7 +79,9 @@ class MPU6050(BaseMPU6050):
 
         if self.cal_start is not None:
             elapsed = now - self.cal_start
-            s["progress"] = min(100, round(elapsed / 6 * 100))
+            s["progress"] = min(
+                99, round(min(elapsed / 6, len(self.samples) / 150) * 100)
+            )
 
             # First second lets the robot settle after stopping its motors.
             if elapsed >= 1:
@@ -86,9 +89,7 @@ class MPU6050(BaseMPU6050):
                     self.fail_calibration("Sample gap: retry calibration")
 
                 elif not 0.85 <= s["accel_norm_g"] <= 1.15 or a[2] < 0.9:
-                    self.fail_calibration(
-                        "Keep board flat and robot stationary"
-                    )
+                    self.fail_calibration("Keep board flat and robot stationary")
 
                 elif max(abs(v) for v in g) > 5:
                     self.fail_calibration(
@@ -99,22 +100,18 @@ class MPU6050(BaseMPU6050):
                     self.samples.append((a[:], g[:], s["temp_c"]))
                     s["sample_count"] = len(self.samples)
 
-                    if elapsed >= 6:
+                    if elapsed >= 6 and (len(self.samples) >= 150 or elapsed >= 12):
                         if len(self.samples) < 150:
                             self.fail_calibration(
-                                "Too few samples: retry with less CPU load"
+                                "Too few samples after 12 s: check CPU load and power"
                             )
                         else:
                             gs = [
-                                statistics.pstdev(
-                                    x[1][i] for x in self.samples
-                                )
+                                statistics.pstdev(x[1][i] for x in self.samples)
                                 for i in range(3)
                             ]
                             ast = [
-                                statistics.pstdev(
-                                    x[0][i] for x in self.samples
-                                )
+                                statistics.pstdev(x[0][i] for x in self.samples)
                                 for i in range(3)
                             ]
 
@@ -125,9 +122,7 @@ class MPU6050(BaseMPU6050):
                             else:
                                 s.update(
                                     bias_dps=[
-                                        statistics.mean(
-                                            x[1][i] for x in self.samples
-                                        )
+                                        statistics.mean(x[1][i] for x in self.samples)
                                         for i in range(3)
                                     ],
                                     gyro_std_dps=gs,
@@ -145,9 +140,7 @@ class MPU6050(BaseMPU6050):
                                 dt = None
 
         if s["bias_dps"] is not None:
-            corrected = [
-                v - b for v, b in zip(g, s["bias_dps"])
-            ]
+            corrected = [v - b for v, b in zip(g, s["bias_dps"])]
             s["corrected_dps"] = corrected
 
             if saturated or (dt is not None and not 0 < dt <= 0.2):
@@ -155,8 +148,7 @@ class MPU6050(BaseMPU6050):
                     yaw_valid=False,
                     yaw_deg=None,
                     calibration_error=(
-                        "Angle lost: sample gap or gyro range exceeded; "
-                        "reset angle"
+                        "Angle lost: sample gap or gyro range exceeded; reset angle"
                     ),
                 )
 
@@ -196,9 +188,7 @@ class MPU6050(BaseMPU6050):
 
             if values.get("valid") is False:
                 if self.cal_start is not None:
-                    self.fail_calibration(
-                        "Sensor disconnected during calibration"
-                    )
+                    self.fail_calibration("Sensor disconnected during calibration")
 
                 self.state.update(
                     bias_dps=None,
@@ -219,17 +209,14 @@ class MPU6050(BaseMPU6050):
             now = time.monotonic()
 
             if self.cal_start is not None and now - self.cal_start > 8:
-                self.fail_calibration(
-                    "Calibration timed out: no continuous data"
-                )
+                self.fail_calibration("Calibration timed out: no continuous data")
                 result.update(
                     calibration="failed",
                     calibration_error=self.state["calibration_error"],
                 )
 
             result["yaw_elapsed_s"] = (
-                None if self.yaw_start is None
-                else round(now - self.yaw_start, 1)
+                None if self.yaw_start is None else round(now - self.yaw_start, 1)
             )
 
         if not result["valid"]:
